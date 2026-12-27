@@ -235,8 +235,9 @@ comes forward instead. A message never puts a window away, as a click on the ico
 while nothing is open, because the bar shows them. The air and the past are asked for when their page is.
 
 - What a model does not know is `None` and is left out. It is never shown as zero.
-- MeteoAlarm has one feed for a whole country. A warning counts if the town lies inside its outline, or, without one, if the name of the area is that of
+- MeteoAlarm has one feed for a whole country, with all texts up to 40 MB. So the short feed (Atom) is read, and in full only what is for the town. A warning counts if the town lies inside its outline, or, without one, if the name of the area is that of
   the town or of an area around it, as Open-Meteo's search knows them. Parts of names do not count: “Rhône” is not “Bouches-du-Rhône”. Rather none than a wrong one.
+  Spain and Greece warn for areas of their own that have no outline and often no such name, so many warnings are missed there.
 - Where the sun is comes with the forecast. The moon is worked out here.
 - Maps with radar need a browser engine, and there is none in Smooth. The button opens them in the browser.
 
