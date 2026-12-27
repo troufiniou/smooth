@@ -14,7 +14,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{pair, tr};
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
@@ -1065,7 +1065,7 @@ impl App {
             Msg::AppsChanged => {
                 self.apps_changed(1200);
             }
-            Msg::Uninstalled(_, name, Err(e)) => self.say(&format!("{}: {name}", tr("That did not work")), &e),
+            Msg::Uninstalled(_, name, Err(e)) => self.say(&pair(tr("That did not work"), &name), &e),
             Msg::Uninstalled(id, name, Ok(())) => {
                 st.apps.retain(|a| a.id != id);
                 st.icons.borrow_mut().remove(&id);
@@ -2050,12 +2050,11 @@ impl App {
                 let what = crate::views::widgets::window_name(&w);
                 let limit = |used| crate::views::bar::limit(&self.st.cfg.ai, used);
                 match t {
-                    Turn::NearlyOut if w.resets_at > now => self.say(
-                        &format!("{name}: {}", tr("limit nearly used up")),
-                        &format!("{what}: {}, {}", limit(w.used), tr("resets in {}").replace("{}", &smooth_core::i18n::span(w.resets_at - now))),
-                    ),
-                    Turn::NearlyOut => self.say(&format!("{name}: {}", tr("limit nearly used up")), &format!("{what}: {}", limit(w.used))),
-                    Turn::Fresh => self.say(&format!("{name}: {}", tr("limit is back")), &what),
+                    Turn::NearlyOut if w.resets_at > now => {
+                        self.say(&pair(name, tr("limit nearly used up")), &pair(&what, format!("{}, {}", limit(w.used), tr("resets in {}").replace("{}", &smooth_core::i18n::span(w.resets_at - now)))))
+                    }
+                    Turn::NearlyOut => self.say(&pair(name, tr("limit nearly used up")), &pair(&what, limit(w.used))),
+                    Turn::Fresh => self.say(&pair(name, tr("limit is back")), &what),
                 }
             }
         }

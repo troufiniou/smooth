@@ -7,7 +7,7 @@ use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
-use smooth_core::i18n::{plural, span, tr, weekday_short};
+use smooth_core::i18n::{pair, plural, span, tr, weekday_short};
 use smooth_core::weather::Sky;
 use smooth_core::{rect, Rect};
 
@@ -114,7 +114,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Toast => {
                 let t = st.toast.as_ref()?;
                 (
-                    format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
+                    format!("{}. {}", pair(&t.note.app, &t.note.title), t.note.body),
                     match &t.to {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
@@ -124,11 +124,11 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 )
             }
             Pill::Agents => match st.busy_agents()[..] {
-                [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
+                [a] => (pair(&a.title, doing(a.phase)), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
-            Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
+            Pill::Code => (pair(tr("Copy"), &st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),

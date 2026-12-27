@@ -14,6 +14,14 @@ those who use Smooth: what they will notice, in plain words.
   Turn them off under Settings → Weather and accounts, where you also choose the units of wind and pressure.
 - A button opens the map with radar, clouds and wind in your browser.
 
+### Better
+
+- French reads better. About sixty texts are corrected, sizes are in Ko, Mo and Go, a date says "1er janvier", and the colon and the
+  percent sign stand apart from the word before them.
+- A timer understands "1h30" and "1 min 30".
+- In French, "Sport après demain 18h", "Dîner ce soir 20h" and "minuteur 10 mn" are understood, and "Aller à la mer" is no longer an
+  appointment on Wednesday.
+
 ## 0.6.0
 
 ### New

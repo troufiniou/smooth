@@ -2,7 +2,9 @@
 @plural = french
 @decimal = ,
 @percent = {} %
+@pair = {} : {}
 @long_date = {weekday} {day} {month}
+@first_day = 1er
 @months = janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre
 @months_nominative = Janvier|Février|Mars|Avril|Mai|Juin|Juillet|Août|Septembre|Octobre|Novembre|Décembre
 @days = lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche
@@ -15,6 +17,7 @@
 @add_short = lun, mar, mer, jeu, ven, sam, dim
 @add_joiners = à, a, le, ce
 @add_at = à, a
+@add_articles = la, un, une, du, de, des, au, aux, mon, ma, mes, ton, ta, tes, son, sa, ses, notre, votre, leur
 @add_clock = h, heures, heure
 @add_hours = h, heure, heures
 @add_minutes = min, mn, minute, minutes
