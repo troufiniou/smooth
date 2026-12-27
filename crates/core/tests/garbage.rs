@@ -76,9 +76,13 @@ fn network_answers() {
     feed(&[r#"{"results":[{"name":"Lyon","latitude":45.7,"longitude":4.8,"country_code":"FR","admin2":"Rhône"}]}"#], |t| drop(weather::place(t, 45.7, 4.8)));
     feed(
         &[
-            r#"{"warnings":[{"alert":{"identifier":"x","status":"Actual","info":[{"language":"en-GB","event":"Wind","onset":"2026-12-24T10:00:00+01:00","expires":"2026-12-25T00:00:00+01:00","parameter":[{"valueName":"awareness_level","value":"2; yellow; Moderate"}],"area":[{"areaDesc":"x","polygon":["45,4 46,4 46,5 45,5 45,4"]}]}]}}]}"#,
+            r#"<feed><entry><cap:areaDesc>x</cap:areaDesc><cap:polygon>45,4 46,4 46,5 45,5</cap:polygon><cap:expires>2026-12-25T00:00:00+01:00</cap:expires><cap:status>Actual</cap:status><link href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-france/1"/></entry></feed>"#,
         ],
-        |t| drop(weather::europe_warnings(t, 45.7, 4.8, &Default::default(), "en", 1_782_290_000)),
+        |t| drop(weather::europe_links(t, 45.7, 4.8, &Default::default(), 1_782_290_000)),
+    );
+    feed(
+        &["<alert><info><language>en-GB</language><event>Wind</event><expires>2026-12-25T00:00:00+01:00</expires><parameter><valueName>awareness_level</valueName><value>2; yellow</value></parameter></info></alert>"],
+        |t| drop(weather::europe_warning(t, "en", 1_782_290_000)),
     );
     feed(&[r#"{"features":[{"properties":{"id":"a","event":"Flood Watch","severity":"Severe","expires":"2026-12-24T12:00:00-05:00"}}]}"#], |t| drop(weather::us_warnings(t, 1_782_290_000)));
     feed(&[r#"<td data-date="2026-12-24" id="c-1" data-level="2"></td><tool-tip for="c-1">13 contributions on December 24th.</tool-tip>"#], |t| drop(feeds::contributions(t)));

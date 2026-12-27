@@ -335,36 +335,39 @@ fn place(t: &Town) -> Option<Place> {
     if let Some(k) = KEPT.lock().unwrap().iter().find(|k| k.0 == *t) {
         return Some(k.1.clone());
     }
-    let mut found: Option<Place> = None;
-    // Warnings name an area in the language of the country or in English, so both are worth knowing.
-    for lang in ["en", smooth_core::i18n::language_code().split('-').next().unwrap_or("en")] {
+    let ask = |lang: &str| {
         let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=50&language={lang}&name={}", smooth_core::search::encode(&t.name));
-        if let Some(p) = os::web::get(&url).ok().and_then(|j| weather::place(&j, t.lat, t.lon)) {
-            match &mut found {
-                Some(f) => f.names.extend(p.names),
-                None => found = Some(p),
-            }
-        }
+        os::web::get(&url).ok().and_then(|j| weather::place(&j, t.lat, t.lon))
+    };
+    // Warnings name an area in the language of the country or in English, so both are worth knowing.
+    let mut p = ask("en")?;
+    let own = weather::tongue(&p.country);
+    if own != "en" {
+        // Without an answer it is not kept, and asked for again the next time.
+        p.names.extend(ask(own)?.names);
     }
-    let p = found?;
     KEPT.lock().unwrap().push((t.clone(), p.clone()));
     Some(p)
 }
 /// Official warnings for a town. `None` when there was no answer; a country nobody covers has none.
 pub fn warnings(link: &Link, t: &Town) {
-    // The feed of a large country on a stormy day.
-    const MOST: usize = 32 << 20;
     let (link, t) = (link.clone(), t.clone());
     thread("warnings", move || {
         let read = || {
             let p = place(&t)?;
-            let get = |url: &str| os::web::fetch(url, MOST, |_| {}).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+            let get = |url: &str| os::web::get(url).ok();
             let now = os::util::now();
             if p.country == "US" {
                 return weather::us_warnings(&get(&format!("https://api.weather.gov/alerts/active?point={:.4},{:.4}", t.lat, t.lon))?, now);
             }
             let Some(c) = weather::meteoalarm(&p.country) else { return Some(vec![]) };
-            weather::europe_warnings(&get(&format!("https://feeds.meteoalarm.org/api/v1/warnings/feeds-{c}"))?, t.lat, t.lon, &p, smooth_core::i18n::language_code(), now)
+            // The short feed first: the one with all the texts can be 40 MB.
+            let links = weather::europe_links(&get(&format!("https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-{c}"))?, t.lat, t.lon, &p, now)?;
+            let mut all = vec![];
+            for l in links.iter().take(20) {
+                all.extend(weather::europe_warning(&get(l)?, smooth_core::i18n::language_code(), now));
+            }
+            Some(weather::tidy(all))
         };
         let found = read();
         link.send(Msg::Warnings(t, found));

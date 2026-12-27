@@ -672,7 +672,7 @@ impl App {
             Tick::Warnings => {
                 if let Some(t) = self.st.cfg.weather.town.as_ref().filter(|_| self.st.cfg.weather.warnings) {
                     jobs::warnings(&self.link, t);
-                    // The feed of a country can be large.
+                    // Often enough: they are written hours ahead.
                     self.after(Tick::Warnings, 60 * 60_000);
                 }
             }

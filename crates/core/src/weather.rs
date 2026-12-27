@@ -2,6 +2,7 @@
 //! What there is to show, the breakpoints of the European air index and the latitudes of the aurora follow
 //! [Advanced Weather Widget](https://github.com/pnedyalkov91/advanced-weather-widget) by Petar Nedyalkov (GPL-2.0-or-later).
 use crate::date::{Date, DAY};
+use crate::toast::{end_of_tag, plain};
 use crate::usage::moment;
 use serde_json::Value;
 
@@ -247,7 +248,7 @@ pub fn place(json: &str, lat: f64, lon: f64) -> Option<Place> {
 /// A name without accents, and without the words that only say what kind of area it is.
 fn area(s: &str) -> String {
     const KIND: &str =
-        " kreis landkreis stadt stadtkreis county province provincia provincie region regione departement department district okres powiat wojewodztwo voivodeship municipality of de di the city ";
+        " kreis landkreis stadt stadtkreis county province provincia provincie region regione departement department district okres powiat wojewodztwo voivodeship municipality comune gemeente concelho distrito kraj kreisfreie hansestadt judetul municipiul of de di do da e the city ";
     let plain: String = s.chars().map(crate::search::fold).map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
     plain.split_whitespace().filter(|w| !KIND.contains(&format!(" {w} "))).collect::<Vec<_>>().join(" ")
 }
@@ -279,36 +280,106 @@ pub fn meteoalarm(country: &str) -> Option<&'static str> {
     None
 }
 
-/// The warnings of a country that are meant for this place. `None`: that was no answer at all.
-pub fn europe_warnings(json: &str, lat: f64, lon: f64, place: &Place, language: &str, now: i64) -> Option<Vec<Warning>> {
-    let v: Value = serde_json::from_str(json).ok()?;
-    let one = |w: &Value| {
-        let a = &w["alert"];
-        if a["status"].as_str().is_some_and(|s| s != "Actual") || a["msgType"].as_str() == Some("Cancel") {
-            return None;
+/// The language in which the feed of a country names its areas, next to English.
+pub fn tongue(country: &str) -> &'static str {
+    match country {
+        "AT" | "CH" | "DE" | "LU" => "de",
+        "BE" => "fr",
+        "BA" => "bs",
+        "CZ" => "cs",
+        "DK" => "da",
+        "EE" => "et",
+        "ES" | "AD" => "es",
+        "FI" => "fi",
+        "FR" => "fr",
+        "GR" | "CY" => "el",
+        "HR" => "hr",
+        "HU" => "hu",
+        "IT" => "it",
+        "LT" => "lt",
+        "LV" => "lv",
+        "NL" => "nl",
+        "NO" => "no",
+        "PL" => "pl",
+        "PT" => "pt",
+        "RO" | "MD" => "ro",
+        "RS" => "sr",
+        "SE" => "sv",
+        "SI" => "sl",
+        "SK" => "sk",
+        _ => "en",
+    }
+}
+
+/// What stands in the elements of this name, whatever their prefix. Not for elements inside their own kind.
+fn elements<'a>(xml: &'a str, name: &'static str) -> impl Iterator<Item = &'a str> {
+    let mut rest = xml;
+    std::iter::from_fn(move || loop {
+        rest = &rest[rest.find('<')? + 1..];
+        let whole = &rest[..rest.find(|c: char| c == '>' || c == '/' || c.is_whitespace())?];
+        if whole.rsplit(':').next() != Some(name) {
+            continue;
         }
-        let infos = a["info"].as_array()?;
-        // Some fields, and the areas, may stand in one of the languages only.
-        let parameter = |name: &str| infos.iter().flat_map(|i| i["parameter"].as_array()).flatten().find(|p| p["valueName"] == name).and_then(|p| p["value"].as_str());
-        // `2; yellow; Moderate`
-        let level = parameter("awareness_level")?.split(';').next()?.trim().parse::<u8>().ok()?;
-        if level < 2 || infos.iter().any(|i| all(&i["responseType"]).any(|r| r == "AllClear")) {
-            return None;
+        let end = end_of_tag(rest)?;
+        let (tag, after) = (&rest[..end], &rest[end + 1..]);
+        rest = after;
+        if tag.ends_with('/') {
+            continue;
         }
-        if !infos.iter().flat_map(|i| i["area"].as_array()).flatten().any(|a| covers(a, lat, lon, place)) {
-            return None;
+        let n = after.find(&format!("</{whole}>"))?;
+        rest = &after[n..];
+        return Some(&after[..n]);
+    })
+}
+fn written(xml: &str, name: &'static str) -> String {
+    let t = elements(xml, name).next().unwrap_or("").trim();
+    t.strip_prefix("<![CDATA[").and_then(|t| t.strip_suffix("]]>")).map_or_else(|| plain(t), str::to_string).trim().to_string()
+}
+
+/// Where the warnings are that a country has for this place. The short feed names only their areas. `None`: that was no answer at all.
+pub fn europe_links(feed: &str, lat: f64, lon: f64, place: &Place, now: i64) -> Option<Vec<String>> {
+    const HOME: &str = "https://feeds.meteoalarm.org/api/v1/warnings/";
+    if !feed.contains("<feed") {
+        return None;
+    }
+    let mut out: Vec<String> = vec![];
+    for e in elements(feed, "entry") {
+        if written(e, "status") != "Actual" || written(e, "message_type") == "Cancel" || !when(e, "expires").is_some_and(|t| t > now) {
+            continue;
         }
-        let speaks = |i: &&Value, l: &str| i["language"].as_str().is_some_and(|x| x.get(..2).is_some_and(|x| x.eq_ignore_ascii_case(l)));
-        let i = infos.iter().find(|i| speaks(i, language.get(..2).unwrap_or("en"))).or_else(|| infos.iter().find(|i| speaks(i, "en"))).or(infos.first())?;
-        warning(i, level - 1, now, a["identifier"].as_str())
-    };
-    Some(tidy(v["warnings"].as_array()?.iter().filter_map(one).collect()))
+        let Some(link) = e.find(HOME).map(|i| &e[i..]).and_then(|l| l.get(..l.find(['"', '?', '<'])?)) else { continue };
+        if !out.iter().any(|o| o == link) && covers(e, lat, lon, place) {
+            out.push(link.to_string());
+        }
+    }
+    Some(out)
+}
+fn when(xml: &str, name: &'static str) -> Option<i64> {
+    moment(&Value::String(written(xml, name))).filter(|t| *t > 0)
+}
+/// One warning in full, in this language if it has it. `None` if there is nothing to beware of.
+pub fn europe_warning(cap: &str, language: &str, now: i64) -> Option<Warning> {
+    let infos: Vec<&str> = elements(cap, "info").collect();
+    // Some fields may stand in one of the languages only. `2; yellow; Moderate`
+    let level = infos.iter().flat_map(|i| elements(i, "parameter")).find(|p| written(p, "valueName") == "awareness_level").map(|p| written(p, "value"))?;
+    let level = level.split(';').next()?.trim().parse::<u8>().ok()?;
+    if level < 2 || infos.iter().any(|i| elements(i, "responseType").any(|r| r.trim() == "AllClear")) {
+        return None;
+    }
+    let speaks = |i: &&&str, l: &str| written(i, "language").get(..2).is_some_and(|x| x.eq_ignore_ascii_case(l));
+    let i = infos.iter().find(|i| speaks(i, language.get(..2).unwrap_or("en"))).or_else(|| infos.iter().find(|i| speaks(i, "en"))).or(infos.first())?;
+    let fields = ["event", "headline", "description", "instruction", "onset", "effective", "expires"];
+    let i = Value::Object(fields.into_iter().map(|k| (k.to_string(), Value::String(written(i, k)))).collect());
+    warning(&i, level - 1, now, Some(&written(cap, "identifier")))
 }
 /// Those of the National Weather Service for one point.
 pub fn us_warnings(json: &str, now: i64) -> Option<Vec<Warning>> {
     let v: Value = serde_json::from_str(json).ok()?;
     let one = |f: &Value| {
         let p = &f["properties"];
+        if p["status"].as_str().is_some_and(|s| s != "Actual") {
+            return None;
+        }
         let level = match p["severity"].as_str()? {
             "Extreme" | "Severe" => 3,
             "Moderate" => 2,
@@ -318,10 +389,6 @@ pub fn us_warnings(json: &str, now: i64) -> Option<Vec<Warning>> {
         warning(p, level, now, p["id"].as_str())
     };
     Some(tidy(v["features"].as_array()?.iter().filter_map(one).collect()))
-}
-/// A field that is a list, or the only thing in it.
-fn all(v: &Value) -> impl Iterator<Item = &str> {
-    v.as_array().map_or(std::slice::from_ref(v), |a| a.as_slice()).iter().filter_map(Value::as_str)
 }
 fn warning(i: &Value, level: u8, now: i64, id: Option<&str>) -> Option<Warning> {
     let s = |k: &str| i[k].as_str().unwrap_or("").trim();
@@ -334,18 +401,23 @@ fn warning(i: &Value, level: u8, now: i64, id: Option<&str>) -> Option<Warning> 
     (until > now).then(|| Warning { id, title, text, level: level.min(3), from: from.unwrap_or(now), until })
 }
 /// The worst first, each once.
-fn tidy(mut v: Vec<Warning>) -> Vec<Warning> {
+pub fn tidy(mut v: Vec<Warning>) -> Vec<Warning> {
     v.sort_by(|a, b| (b.level, a.from, &a.id).cmp(&(a.level, b.from, &b.id)));
     v.dedup_by(|a, b| a.id == b.id);
     v
 }
 /// By its outline if it has one, by its name otherwise.
-fn covers(a: &Value, lat: f64, lon: f64, place: &Place) -> bool {
-    let shapes: Vec<_> = all(&a["polygon"]).map(outline).filter(|p| p.len() > 2).collect();
+fn covers(entry: &str, lat: f64, lon: f64, place: &Place) -> bool {
+    let shapes: Vec<_> = elements(entry, "polygon").map(outline).filter(|p| p.len() > 2).collect();
     if !shapes.is_empty() {
         return shapes.iter().any(|p| inside(p, lat, lon));
     }
-    a["areaDesc"].as_str().unwrap_or("").split([',', ';', '/']).map(area).any(|n| !n.is_empty() && place.names.contains(&n))
+    elements(entry, "areaDesc").flat_map(|a| areas(&plain(a))).any(|n| !n.is_empty() && place.names.contains(&n))
+}
+fn areas(name: &str) -> Vec<String> {
+    // Poland: `Małopolskie Province Tatrzański County`. Czechia: `Zlínský kraj (Vsetín, Zlín)` is not all of it.
+    let part = name.split_once(" Province ").map(|p| p.1).or_else(|| name.split_once(" kraj (").map(|p| p.1)).unwrap_or(name);
+    part.split([',', ';', '/', '|']).flat_map(|p| p.split(" und ")).map(area).collect()
 }
 fn outline(s: &str) -> Vec<(f64, f64)> {
     s.split_whitespace().filter_map(|p| p.split_once(',')).filter_map(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).collect()
@@ -539,31 +611,47 @@ mod tests {
         assert_eq!((meteoalarm("FR"), meteoalarm("US"), meteoalarm("")), (Some("france"), None, None));
         assert!(!Place::default().european());
     }
-    fn alert(level: &str, area: &str, more: &str) -> String {
-        let info = |l: &str, e: &str| {
-            format!(
-                r#"{{"language":"{l}","event":"{e}","onset":"2026-12-24T10:00:00+01:00","expires":"2026-12-25T00:00:00+01:00","description":"d","parameter":[{{"valueName":"awareness_level","value":"{level}"}}],"area":[{area}]{more}}}"#
-            )
-        };
-        format!(r#"{{"alert":{{"identifier":"x","status":"Actual","info":[{},{}]}}}}"#, info("en-GB", "Wind"), info("fr-FR", "Vent"))
+    fn entry(area: &str, more: &str) -> String {
+        format!(
+            r#"<entry><cap:geocode><value>x</value></cap:geocode>{area}<cap:expires>2026-12-25T00:00:00+01:00</cap:expires><cap:status>Actual</cap:status>{more}<link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-france/{}"/></entry>"#,
+            area.len()
+        )
+    }
+    #[test]
+    fn finds_the_warnings_of_a_place() {
+        let p = Place { country: "FR".into(), names: vec!["rhone".into(), "tatrzanski".into(), "munchen".into(), "vsetin".into()] };
+        let now = Date::new(2026, 12, 24).at(600);
+        let read = |all: &[String]| europe_links(&format!("<?xml version='1.0'?><feed>{}</feed>", all.join("")), 45.75, 4.85, &p, now).unwrap().len();
+        let named = |n: &str| entry(&format!("<cap:areaDesc>{n}</cap:areaDesc>"), "");
+        for n in ["Rhône", "Ain, Rhône", "Małopolskie Province Tatrzański County", "Kreis und Stadt München", "Zlínský kraj (Rožnov, Vsetín)"] {
+            assert_eq!(read(&[named(n), named(n)]), 1, "{n}");
+        }
+        for n in ["Bouches-du-Rhône", "", "Rhône Province Ain County"] {
+            assert_eq!(read(&[named(n)]), 0, "{n}");
+        }
+        // An outline counts more than a name.
+        let near = "<cap:polygon>45,4 46,4 46,5 45,5 45,4</cap:polygon><cap:areaDesc>x</cap:areaDesc>";
+        let far = "<cap:polygon>55,4 56,4 56,5 55,4</cap:polygon><cap:areaDesc>Rhône</cap:areaDesc>";
+        assert_eq!((read(&[entry(near, "")]), read(&[entry(far, "")]), read(&[entry(near, "<cap:message_type>Cancel</cap:message_type>")])), (1, 0, 0));
+        assert_eq!(europe_links(&format!("<feed>{}</feed>", named("Rhône")), 0.0, 0.0, &p, now + DAY), Some(vec![]));
+        assert!(europe_links("<html>", 0.0, 0.0, &p, now).is_none());
     }
     #[test]
     fn reads_warnings() {
-        let p = Place { country: "FR".into(), names: vec!["rhone".into()] };
         let now = Date::new(2026, 12, 24).at(600);
-        let read = |all: &[String], lang| europe_warnings(&format!(r#"{{"warnings":[{}]}}"#, all.join(",")), 45.75, 4.85, &p, lang, now).unwrap();
-        let here = alert("2; yellow; Moderate", r#"{"areaDesc":"Rhône"}"#, "");
-        let w = read(&[here.clone(), alert("4; red; Extreme", r#"{"areaDesc":"Bouches-du-Rhône"}"#, ""), here.clone()], "fr");
-        assert_eq!((w.len(), w[0].title.as_str(), w[0].level, w[0].until), (1, "Vent", 1, Date::new(2026, 12, 24).at(23 * 60)));
-        assert_eq!(read(std::slice::from_ref(&here), "de")[0].title, "Wind");
-        // An outline counts more than a name.
-        let near = r#"{"areaDesc":"x","polygon":["45,4 46,4 46,5 45,5 45,4"]}"#;
-        let far = r#"{"areaDesc":"Rhône","polygon":["55,4 56,4 56,5 55,4"]}"#;
-        assert_eq!((read(&[alert("3; orange; Severe", near, "")], "en").len(), read(&[alert("3; orange; Severe", far, "")], "en").len()), (1, 0));
-        // Nothing to beware of, and all clear.
-        assert!(read(&[alert("1; green; Minor", near, ""), alert("3; orange; Severe", near, r#","responseType":["AllClear"]"#)], "en").is_empty());
-        assert!(europe_warnings("<html>", 0.0, 0.0, &p, "en", now).is_none());
-        let us = r#"{"features":[{"properties":{"id":"a","event":"Flood Watch","severity":"Severe","expires":"2026-12-24T12:00:00-05:00","ends":null}},{"properties":{"id":"b","event":"Old","severity":"Severe","expires":"2026-12-23T12:00:00-05:00"}}]}"#;
+        let info = |l: &str, e: &str, level: &str| {
+            format!(
+                "<info><language>{l}</language><event>{e}</event><responseType>Prepare</responseType><onset>2026-12-24T10:00:00+01:00</onset><expires>2026-12-25T00:00:00+01:00</expires><description>a &amp; b</description><parameter><valueName>x</valueName><value>9</value></parameter><parameter><valueName>awareness_level</valueName><value>{level}</value></parameter></info>"
+            )
+        };
+        let read = |level: &str, lang| europe_warning(&format!("<alert><identifier>x</identifier>{}{}</alert>", info("en-GB", "Wind", level), info("fr-FR", "Vent", level)), lang, now);
+        let w = read("2; yellow; Moderate", "fr").unwrap();
+        assert_eq!((w.title.as_str(), w.text.as_str(), w.level, w.until), ("Vent", "a & b", 1, Date::new(2026, 12, 24).at(23 * 60)));
+        assert_eq!(read("4; red; Extreme", "de").map(|w| (w.title, w.level)), Some(("Wind".into(), 3)));
+        assert_eq!(read("1; green; Minor", "en"), None);
+        let clear = info("en", "Wind", "3; orange; Severe").replace("Prepare", "AllClear");
+        assert_eq!(europe_warning(&clear, "en", now), None);
+        let us = r#"{"features":[{"properties":{"id":"a","event":"Flood Watch","severity":"Severe","expires":"2026-12-24T12:00:00-05:00","ends":null}},{"properties":{"id":"b","event":"Old","severity":"Severe","expires":"2026-12-23T12:00:00-05:00"}},{"properties":{"id":"c","status":"Test","event":"Test","severity":"Severe","expires":"2026-12-24T12:00:00-05:00"}}]}"#;
         assert_eq!(us_warnings(us, now).unwrap().iter().map(|w| (w.title.as_str(), w.level)).collect::<Vec<_>>(), [("Flood Watch", 3)]);
     }
     #[test]
