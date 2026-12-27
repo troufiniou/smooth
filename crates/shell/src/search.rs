@@ -113,7 +113,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
     for a in &st.apps {
-        if let Some(s) = search::score(q, &a.name) {
+        if let Some(s) = search::score_app(q, &a.name, &a.id, &a.target) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
             v.push(app_hit(st, &a.id, s + known));
@@ -199,6 +199,14 @@ mod tests {
         assert_eq!(first("shut"), "Shut down");
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
+    }
+    #[test]
+    fn a_translated_app_is_found_by_its_usual_name() {
+        let mut st = state();
+        let app = |id: &str, name: &str, target: &str| smooth_platform::apps::App { id: id.into(), name: name.into(), target: target.into(), ..Default::default() };
+        st.apps = vec![app("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Bloc-notes", ""), app("Microsoft.Windows.RemoteDesktop", "Connexion Bureau à distance", r"C:\Windows\System32\mstsc.exe")];
+        assert_eq!(results(&st, "notepad")[0].title, "Bloc-notes");
+        assert_eq!(results(&st, "rdp")[0].title, "Connexion Bureau à distance");
     }
     #[test]
     fn pinning_from_the_results_can_be_taken_back() {

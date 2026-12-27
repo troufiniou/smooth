@@ -7,6 +7,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ### New
 
+- Search also finds an app by its program and by a few common words, whatever the language of Windows: "notepad", "cmd", "regedit",
+  "mstsc" or "rdp".
 - The weather panel knows much more. It has four pages: today with a curve of the next 24 hours, wind, rain, UV, pressure, visibility,
   the sun and the moon; 16 days that open to show their hours; the air with pollutants, pollen and the chance of an aurora; and the past
   week, month or year.

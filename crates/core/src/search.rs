@@ -81,6 +81,46 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
         .max()
 }
 
+/// Words for programs of Windows that are neither in their name nor, for some, in the name of their program.
+/// First how the id of the app starts, or its program without the ending; then what people type.
+const WORDS: &[(&str, &[&str])] = &[
+    ("mstsc", &["rdp", "mstsc", "remote desktop"]),
+    ("Microsoft.Windows.RemoteDesktop", &["rdp", "mstsc", "remote desktop"]),
+    ("Microsoft.WindowsNotepad_", &["notepad"]),
+    ("Microsoft.WindowsCalculator_", &["calc", "calculator"]),
+    ("Microsoft.Paint_", &["mspaint", "paint"]),
+    ("Microsoft.ScreenSketch_", &["snippingtool", "snipping tool"]),
+    ("Microsoft.WindowsTerminal_", &["wt", "terminal"]),
+    ("Microsoft.Windows.Explorer", &["explorer"]),
+    ("Microsoft.Windows.ControlPanel", &["control", "control panel"]),
+    ("cmd", &["command prompt"]),
+    ("regedit", &["registry editor"]),
+    ("taskmgr", &["task manager"]),
+];
+
+/// Like `score`, but an app also answers to its program ("regedit") and to a few words of its own ("rdp"),
+/// because Windows translates the names of its apps. `target` may be empty.
+pub fn score_app(query: &str, name: &str, id: &str, target: &str) -> Option<i32> {
+    let q: String = query.trim().chars().map(fold).collect();
+    let by = |word: &str| {
+        // One or two letters are the start of too many things.
+        if q == word {
+            Some(900)
+        } else {
+            (q.chars().count() >= 3 && word.starts_with(&q)).then_some(560)
+        }
+    };
+    // Classic programs of Windows have their path as the id: `{folder}\notepad.exe`.
+    let path = if target.is_empty() { id } else { target };
+    let file = path.rsplit_once('\\').map_or(String::new(), |p| p.1.to_lowercase());
+    let program = file.rsplit_once('.').map_or(file.as_str(), |p| p.0);
+    // Many apps start through an updater of that name, and nobody looks for an uninstaller by its file.
+    let own = !file.is_empty() && program != "update" && !program.starts_with("unins");
+    let file = own.then(|| by(program).max((q == file).then_some(900))).flatten();
+    let words = WORDS.iter().filter(|(app, _)| *app == program || (app.contains('.') && id.starts_with(app))).flat_map(|w| w.1);
+    score(query, name).max(file).max(words.filter_map(|w| by(w)).max())
+}
+
 /// `yt lofi` and friends. Returns the label and the address.
 pub fn shortcut(query: &str) -> Option<(&'static str, String)> {
     let (key, rest) = query.trim().split_once(' ')?;
@@ -125,6 +165,37 @@ mod tests {
     use super::*;
     fn best<'a>(q: &str, names: &[&'a str]) -> Option<&'a str> {
         names.iter().filter_map(|n| score(q, n).map(|s| (s, *n))).max_by_key(|x| x.0).map(|x| x.1)
+    }
+    #[test]
+    fn apps_answer_to_their_program_and_to_common_words() {
+        let system = r"C:\Windows\System32";
+        let notepad = ("Bloc-notes", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", String::new());
+        let remote = ("Connexion Bureau à distance", "Microsoft.Windows.RemoteDesktop", format!(r"{system}\mstsc.exe"));
+        let registry = ("Éditeur du Registre", r"{F38BF404-1D43-42F2-9305-67DE0B28FC23}\regedit.exe", String::new());
+        let prompt = ("Invite de commandes", r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe", format!(r"{system}\cmd.exe"));
+        let discord = ("Discord", "com.squirrel.Discord.Discord", r"C:\D\Update.exe".to_string());
+        let find = |q: &str, a: &(&str, &str, String)| score_app(q, a.0, a.1, &a.2);
+        for (q, a) in [
+            ("notepad", &notepad),
+            ("Notep", &notepad),
+            ("bloc", &notepad),
+            ("rdp", &remote),
+            ("MSTSC", &remote),
+            ("mstsc.exe", &remote),
+            ("remote desk", &remote),
+            ("regedit", &registry),
+            ("cmd", &prompt),
+        ] {
+            assert!(find(q, a).is_some(), "{q}");
+        }
+        assert_eq!(find("update", &discord), None);
+        assert_eq!(find("rdp", &notepad), None);
+        assert_eq!(find("microsoft", &notepad), None, "an id is not a name");
+        assert_eq!(find("cm", &prompt), None);
+        assert_eq!(find("", &prompt), None);
+        // The very program comes before one whose name only starts like it, but after one of that name.
+        assert!(find("notepad", &notepad) > score("notepad", "Notepad++"));
+        assert!(find("notepad", &notepad) < score("notepad", "Notepad"));
     }
     #[test]
     fn ranks() {
