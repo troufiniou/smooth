@@ -13,6 +13,9 @@ those who use Smooth: what they will notice, in plain words.
 - Official warnings for your town, in Europe and the USA. The bar shows a sign, the pill tells new ones, and a click opens the text.
   Turn them off under Settings → Weather and accounts, where you also choose the units of wind and pressure.
 - A button opens the map with radar, clouds and wind in your browser.
+- An island for qBittorrent shows how fast your torrents come in and go out. Its panel has a chart, the ratio and the torrents that
+  move right now. It needs [qui](https://github.com/autobrr/qui): enter its address and an API key under Settings → Weather and
+  accounts. Windows keeps the key, not the settings file.
 
 ## 0.6.0
 

@@ -131,6 +131,7 @@ pub fn uninstall() -> Done {
         }
     }
     set_autostart(false)?;
+    smooth_platform::secret::forget(smooth_platform::secret::QUI);
     let _ = std::fs::remove_file(shortcut());
     crate::update::clean_beside(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);

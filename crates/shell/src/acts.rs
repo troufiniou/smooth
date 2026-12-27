@@ -11,7 +11,7 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, media, net, notify, power, secret, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -400,6 +400,17 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
+            Act::Torrents(downloads) => {
+                self.st.qui.downloads = downloads;
+                self.dirty |= topic::QUI;
+            }
+            Act::AskQui => self.ask_qui_again(),
+            Act::ForgetQui => {
+                secret::forget(secret::QUI);
+                self.st.qui.key = false;
+                self.start_qui();
+                self.dirty |= topic::VIEW;
+            }
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
                     self.say(tr("That did not work"), &e.message());
@@ -630,7 +641,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::QuiUrl | Field::QuiKey => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -644,6 +655,28 @@ impl App {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
+            }
+            Field::QuiUrl => {
+                let url = smooth_core::qui::address(&t);
+                if url.is_empty() && !t.is_empty() {
+                    return self.say(tr("That is not an address"), &t);
+                }
+                // Show how it was understood.
+                self.st.drafts.insert(f, TextBox::new(&url));
+                self.set(|c| c.qui.url = url)
+            }
+            Field::QuiKey if !t.is_empty() => {
+                self.st.drafts.remove(&f);
+                let kept = smooth_core::qui::key(&t).map(|k| secret::save(secret::QUI, k));
+                match kept {
+                    Some(Ok(())) => {
+                        self.st.qui.key = true;
+                        self.start_qui();
+                    }
+                    Some(Err(e)) => self.say(tr("That did not work"), &e.message()),
+                    None => self.say(tr("That is not an API key"), ""),
+                }
+                self.dirty |= topic::VIEW;
             }
             _ => {}
         }

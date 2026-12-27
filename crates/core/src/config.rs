@@ -103,6 +103,7 @@ pub enum Island {
     Network,
     Ai,
     Github,
+    Qbit,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -120,6 +121,7 @@ impl Island {
         Island::Network,
         Island::Ai,
         Island::Github,
+        Island::Qbit,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
@@ -143,6 +145,7 @@ pub struct Config {
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
+    pub qui: Qui,
     pub ai: Ai,
 }
 
@@ -290,6 +293,22 @@ pub struct Feeds {
     pub clipboard: bool,
 }
 
+/// qBittorrent, as qui tells it. The key is not here: Windows keeps it, see `secret` in `platform`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Qui {
+    /// Of qui, in the form of `qui::address`; empty asks nobody.
+    pub url: String,
+    /// Its number in qui; 0 stands for all of them together.
+    pub instance: u64,
+    /// Between two looks.
+    pub seconds: u32,
+    // What the island tells.
+    pub download: bool,
+    pub upload: bool,
+    pub ratio: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ai {
@@ -396,6 +415,12 @@ impl Default for Feeds {
     }
 }
 
+impl Default for Qui {
+    fn default() -> Self {
+        Self { url: String::new(), instance: 0, seconds: 5, download: true, upload: true, ratio: false }
+    }
+}
+
 impl Default for Ai {
     fn default() -> Self {
         Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
@@ -440,6 +465,7 @@ impl Config {
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
+            qui: section(&t, "qui"),
             ai: section(&t, "ai"),
         };
         c.repair();
@@ -467,6 +493,8 @@ impl Config {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        self.qui.url = crate::qui::address(&self.qui.url);
+        self.qui.seconds = self.qui.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
     pub fn load(path: &Path) -> Config {
@@ -557,6 +585,12 @@ mod tests {
         let copy = p.with_extension("broken.toml");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+    }
+    #[test]
+    fn the_address_of_qui_is_whole_or_empty() {
+        let qui = |s: &str| Config::parse(s).qui;
+        assert_eq!(qui("[qui]\nurl = \"nas:7476/\"\nseconds = 0\ninstance = -1\n"), Qui { url: "http://nas:7476".into(), seconds: 2, ..Default::default() });
+        assert_eq!(qui("[qui]\nurl = \"file:///c:/\"\n").url, "");
     }
     #[test]
     fn values_are_clamped() {

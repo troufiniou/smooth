@@ -12,6 +12,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::Town;
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
+use smooth_core::qui;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
@@ -250,6 +251,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 one("Yellow wind warning", "Gusts of up to 70 km/h on open ground.", 1, 20),
             ];
             What::Weather
+        }
+        "qbit-in" => {
+            st.qui.downloads = true;
+            What::Widget(Island::Qbit)
+        }
+        "qbit-none" | "qbit-lost" => {
+            st.qui.key = name == "qbit-lost";
+            (st.qui.now, st.qui.trouble) = (None, Some(qui::Trouble::Silent));
+            if let Some(i) = st.cfg.bar.order.iter_mut().find(|i| **i == Island::Github) {
+                *i = Island::Qbit;
+            }
+            What::Widget(Island::Qbit)
+        }
+        "qbit-bar" => {
+            st.cfg.qui.ratio = true;
+            st.cfg.bar.order = vec![Island::Qbit, Island::Network, Island::Status, Island::Pill, Island::Apps, Island::Ai];
+            return Some(vec![]);
         }
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
@@ -584,6 +602,44 @@ fn forecast(day: Date) -> Weather {
     }
 }
 
+/// Made up as well, but told the way qui does.
+fn torrents(st: &mut State) {
+    const GB: f64 = (1u64 << 30) as f64;
+    st.cfg.qui.url = "http://localhost:7476".into();
+    st.qui.key = true;
+    let row = |name: &str, up: f64, down: f64, ratio: f64, done: f64| {
+        let (up, down) = ((up * 1e6) as u64, (down * 1e6) as u64);
+        serde_json::json!({"name": name, "upspeed": up, "dlspeed": down, "ratio": ratio, "uploaded": (ratio * 3.1 * GB) as u64, "progress": done, "eta": 240, "num_leechs": 3, "num_seeds": 12})
+    };
+    let state = serde_json::json!({"up_info_speed": 12_900_000, "dl_info_speed": 9_600_000, "up_info_data": (87.0 * GB) as u64, "dl_info_data": (21.0 * GB) as u64,
+        "alltime_ul": (42.0 * 1024.0 * GB) as u64, "alltime_dl": (9.0 * 1024.0 * GB) as u64});
+    let answer = |path: &str| {
+        let rows = if path.contains("dlspeed") {
+            vec![row("opensuse-tumbleweed-dvd-x86_64.iso", 0.4, 6.4, 0.2, 0.61), row("cachyos-desktop-linux.iso", 0.3, 3.2, 0.1, 0.34)]
+        } else {
+            vec![
+                row("debian-13.2.0-amd64-netinst.iso", 5.1, 0.0, 4.67, 1.0),
+                row("ubuntu-26.04-desktop-amd64-with-a-name-that-is-longer-than-its-place.iso", 3.9, 0.0, 1.52, 1.0),
+                row("archlinux-x86_64.iso", 2.2, 0.0, 12.4, 1.0),
+                row("fedora-workstation-live-44.iso", 1.0, 0.0, 0.83, 1.0),
+                row("opensuse-tumbleweed-dvd-x86_64.iso", 0.4, 6.4, 0.2, 0.61),
+            ]
+        };
+        Ok(match path {
+            "/api/instances" => serde_json::json!([{"id": 1, "name": "seedbox"}, {"id": 2, "name": "nas"}]),
+            p if p.starts_with("/api/instances/2") => return Err(qui::Trouble::Down),
+            p if p.ends_with("transfer-info") => state.clone(),
+            _ => serde_json::json!({"torrents": rows, "counts": {"total": 7, "status": {"errored": 1}}}),
+        }
+        .to_string())
+    };
+    st.qui.now = qui::Client::default().look(0, true, 0.0, answer).ok();
+    for i in 0..61 {
+        let wave = |k: f64| 0.6 + 0.4 * (i as f64 * k).sin();
+        st.qui.history.push(i as f64 * 5.0, &qui::Flow { down: (9.6e6 * wave(0.21)) as u64, up: (12.9e6 * wave(0.13)) as u64, ..Default::default() });
+    }
+}
+
 /// A made-up day, so that every view has something to show.
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
@@ -763,6 +819,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
         }
     }
+    torrents(&mut st);
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];

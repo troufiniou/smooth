@@ -71,6 +71,7 @@ pub enum Tick {
     Warnings,
     Calendars,
     Github,
+    Qui,
     Limits,
     Agents,
     /// Is there a new version?
@@ -131,6 +132,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
+    pub qui: Sender<jobs::QuiAsk>,
     pub clips: Sender<()>,
     pub loader: Loader,
 }
@@ -174,6 +176,10 @@ pub struct App {
     /// The warnings the pill has told.
     warned: Vec<String>,
     air_at: Option<Instant>,
+    /// The number of the last question to qui, when it was answered, and how many in a row failed.
+    qui_turn: u32,
+    qui_at: Option<Instant>,
+    qui_failed: u32,
     /// The days of the past that were asked for last.
     past_of: Option<(Date, Date)>,
     /// When T3 Code last wrote something.
@@ -269,6 +275,7 @@ impl App {
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
+        st.qui.key = os::secret::load(os::secret::QUI).is_some();
         st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -278,6 +285,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
+            qui: jobs::qui(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
@@ -300,6 +308,9 @@ impl App {
             used_up: HashMap::new(),
             warned: vec![],
             air_at: None,
+            qui_turn: 0,
+            qui_at: None,
+            qui_failed: 0,
             past_of: None,
             agents_at: None,
             hover: None,
@@ -519,6 +530,14 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        // The same for qui: nobody is asked for what nobody sees.
+        let qbit = widget == Some(Island::Qbit) || bar && self.st.cfg.bar.order.contains(&Island::Qbit);
+        if !qbit || !self.st.has_qui() {
+            self.cancel(Tick::Qui);
+        } else if !self.st.qui.asking && !self.waiting(Tick::Qui) {
+            let pause = Duration::from_millis(smooth_core::qui::pause(self.st.cfg.qui.seconds, self.qui_failed));
+            self.at(Tick::Qui, self.qui_at.map_or_else(Instant::now, |t| t + pause));
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -689,6 +708,7 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Qui => self.ask_qui(),
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
@@ -1144,6 +1164,27 @@ impl App {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
             }
+            Msg::Qui(turn, look) if turn == self.qui_turn => {
+                st.qui.asking = false;
+                self.qui_at = Some(Instant::now());
+                match look {
+                    Ok(l) => {
+                        self.qui_failed = 0;
+                        st.qui.history.push(util::now() as f64, &l.sum);
+                        (st.qui.now, st.qui.trouble) = (Some(l), None);
+                    }
+                    Err(t) => {
+                        self.qui_failed += 1;
+                        // One answer that got lost on the way is not worth a word.
+                        let old = st.qui.now.as_ref().is_some_and(|l| !l.parts.is_empty());
+                        if self.qui_failed > 1 || !old || t != smooth_core::qui::Trouble::Silent {
+                            (st.qui.now, st.qui.trouble) = (None, Some(t));
+                        }
+                    }
+                }
+                self.dirty |= topic::QUI;
+            }
+            Msg::Qui(..) => {}
             Msg::Limits(accounts, found) => {
                 if st.found.codex_since != found.codex_since {
                     // A new account's lower usage is not a reset of the previous plan.
@@ -1760,6 +1801,8 @@ impl App {
             What::Weather => self.outlook(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            // The bar did not ask for the torrents.
+            What::Widget(Island::Qbit) => self.ask_qui(),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1770,7 +1813,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::QuiUrl, &c.qui.url)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -1818,6 +1861,7 @@ impl App {
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;
         self.st.drafts.remove(&Field::WifiPassword);
+        self.st.drafts.remove(&Field::QuiKey);
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
@@ -2249,6 +2293,9 @@ impl App {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
+        if was.qui.url != now.qui.url || was.qui.instance != now.qui.instance {
+            self.start_qui();
+        }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
@@ -2262,6 +2309,37 @@ impl App {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;
+    }
+
+    /// Another address, key or instance: what was known is about something else.
+    pub fn start_qui(&mut self) {
+        let all = self.st.qui.now.take().filter(|_| self.st.has_qui()).map(|l| l.all);
+        self.st.qui.trouble = None;
+        self.st.qui.history.clear();
+        self.qui_failed = 0;
+        self.ask_qui();
+        // The menu of instances does not lose its names while the answer is on its way.
+        self.st.qui.now = all.filter(|_| self.st.qui.asking).map(|all| smooth_core::qui::Look { all, ..Default::default() });
+        self.dirty |= topic::QUI;
+    }
+    pub fn ask_qui(&mut self) {
+        self.cancel(Tick::Qui);
+        // An answer that is still on its way is about something else, or does not say enough.
+        self.qui_turn = self.qui_turn.wrapping_add(1);
+        self.st.qui.asking = self.st.has_qui();
+        if self.st.qui.asking {
+            let (url, only) = (self.st.cfg.qui.url.clone(), self.st.cfg.qui.instance);
+            let lists = self.panel() == Some(&What::Widget(Island::Qbit));
+            let _ = self.to.qui.send(jobs::QuiAsk { turn: self.qui_turn, url, only, lists });
+        }
+    }
+
+    /// Somebody waits for this answer, so it is told whatever it is.
+    pub fn ask_qui_again(&mut self) {
+        self.ask_qui();
+        self.qui_failed = self.qui_failed.max(1);
+        self.st.qui.trouble = None;
+        self.dirty |= topic::QUI;
     }
 
     pub fn save(&mut self) {

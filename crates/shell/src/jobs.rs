@@ -5,6 +5,7 @@ use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
+use smooth_core::qui;
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
@@ -60,6 +61,8 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
+    /// The answer to the question with that number.
+    Qui(u32, Result<qui::Look, qui::Trouble>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -225,6 +228,45 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
                 }
             };
             link.send(Msg::Stats(now, list));
+        }
+    });
+    tx
+}
+
+pub struct QuiAsk {
+    pub turn: u32,
+    pub url: String,
+    /// One instance, or 0.
+    pub only: u64,
+    /// Somebody looks at the torrents.
+    pub lists: bool,
+}
+
+/// Asks qui, one question after the other.
+pub fn qui(link: &Link) -> Sender<QuiAsk> {
+    let (tx, rx) = channel::<QuiAsk>();
+    let link = link.clone();
+    thread("qui", move || {
+        let start = Instant::now();
+        let mut client = (String::new(), qui::Client::default());
+        while let Ok(mut ask) = rx.recv() {
+            // The answer to an older question is not wanted any more.
+            while let Ok(next) = rx.try_recv() {
+                ask = next;
+            }
+            if client.0 != ask.url {
+                client = (ask.url.clone(), qui::Client::default());
+            }
+            let look = match os::secret::load(os::secret::QUI) {
+                Some(key) => client.1.look(ask.only, ask.lists, start.elapsed().as_secs_f64(), |path| match os::web::ask(&format!("{}{path}", ask.url), &key) {
+                    Ok((200, text)) => Ok(text),
+                    Ok((code, text)) => Err(qui::Trouble::of(code, &text)),
+                    Err(e) if os::web::untrusted(&e) => Err(qui::Trouble::Certificate),
+                    Err(_) => Err(qui::Trouble::Silent),
+                }),
+                None => Err(qui::Trouble::Key),
+            };
+            link.send(Msg::Qui(ask.turn, look));
         }
     });
     tx

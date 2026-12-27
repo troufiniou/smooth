@@ -189,6 +189,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
+        Island::Qbit => "qBittorrent",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
@@ -459,6 +460,33 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            l.section("qBittorrent");
+            l.field(tr("Address of qui"), tr("The web interface that knows your torrents"), Field::QuiUrl, "http://localhost:7476");
+            if st.qui.key {
+                l.button(tr("API key"), tr("Windows keeps it, not the settings file"), tr("Remove"), Act::ForgetQui);
+            } else {
+                l.field(tr("API key"), tr("Made in qui; reading instances and torrents is enough"), Field::QuiKey, tr("Paste it here"));
+            }
+            if st.has_qui() {
+                l.button(tr("Connection"), &super::qbit::state(st), tr("Look again"), Act::AskQui);
+            }
+            let all = st.qui.now.as_ref().map_or(&[][..], |n| &n.all);
+            if all.len() > 1 || cfg.qui.instance != 0 {
+                let label = match cfg.qui.instance {
+                    0 => tr("All instances").to_string(),
+                    n => all.iter().find(|i| i.id == n).map_or(n.to_string(), |i| i.name.clone()),
+                };
+                let widest = all.iter().map(|i| i.name.as_str()).chain([tr("All instances")]).map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
+                l.select(tr("Instance"), "", &label, widest, Menu::Instances);
+            }
+            let every = [2, 5, 15].map(|n| (smooth_core::i18n::exact(n), n as u32));
+            l.choose(tr("Ask every"), tr("Only while it is on show"), &every.map(|(s, n)| (s, cfg.qui.seconds == n, Act::Set(Rc::new(move |c| c.qui.seconds = n)))));
+            let on = cfg.bar.order.contains(&Island::Qbit);
+            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Qbit) } else { c.bar.order.push(Island::Qbit) })));
+            l.section(tr("On the qBittorrent island"));
+            l.toggle(tr("Download"), "", cfg.qui.download, |c| c.qui.download ^= true);
+            l.toggle(tr("Upload"), "", cfg.qui.upload, |c| c.qui.upload ^= true);
+            l.toggle(tr("Ratio"), tr("Sent for each byte received"), cfg.qui.ratio, |c| c.qui.ratio ^= true);
         }
         Page::Privacy => {
             l.section(tr("What stays here"));
@@ -466,7 +494,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo, MeteoAlarm, NWS, NOAA), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo, MeteoAlarm, NWS, NOAA), calendars at the addresses you add, public contributions from GitHub, your torrents from your own qui. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {

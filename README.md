@@ -16,7 +16,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
-activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
+activity, qBittorrent, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
 screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
@@ -103,6 +103,14 @@ To keep a notification-area icon on the bar, open quick settings and choose *Pin
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
 
+## qBittorrent
+
+An island can tell how fast your torrents come in and go out, and its panel lists them. The numbers come from
+[qui](https://github.com/autobrr/qui), a web interface for qBittorrent, not from qBittorrent itself. Make an API key in qui, then enter the
+address and the key under *Settings → Weather and accounts → qBittorrent*, and switch on *Show this island* there. Smooth only reads, and
+only while the island or the panel is on show. An address without `https://` in front is asked unencrypted if it is in your own network,
+and encrypted anywhere else.
+
 ## Your taskbar always comes back
 
 Replacing a part of the system is only acceptable if it can never leave you without one.
@@ -164,6 +172,7 @@ else talks to the network only once you switch it on:
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
+| qBittorrent | your own [qui](https://github.com/autobrr/qui), once you enter its address and a key; Windows keeps the key, not `config.toml` |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and

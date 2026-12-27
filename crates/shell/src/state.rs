@@ -7,6 +7,7 @@ use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::Town;
 use smooth_core::ics::Event;
+use smooth_core::qui;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
@@ -69,6 +70,8 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    /// The instances of qBittorrent.
+    Instances,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -145,6 +148,15 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The address of qui, and the key to it.
+    QuiUrl,
+    QuiKey,
+}
+impl Field {
+    /// What is typed is nobody else's business: only dots are drawn, and it is never copied or read out.
+    pub fn secret(self) -> bool {
+        matches!(self, Field::WifiPassword | Field::QuiKey)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -248,6 +260,11 @@ pub enum Act {
     TrayMenu(usize),
     Wallpaper(String),
     ScreenDay(i64),
+    /// The torrents that come in, or those that go out.
+    Torrents(bool),
+    /// Ask qui now.
+    AskQui,
+    ForgetQui,
     Outlook(Outlook),
     /// Show the hours of a day of the forecast, or hide them again.
     ForecastDay(Date),
@@ -356,6 +373,20 @@ pub struct Code {
     pub until: Instant,
 }
 
+/// What qui tells about qBittorrent.
+#[derive(Default)]
+pub struct Qui {
+    /// Windows keeps a key for it.
+    pub key: bool,
+    pub now: Option<qui::Look>,
+    pub trouble: Option<qui::Trouble>,
+    /// A question is on its way.
+    pub asking: bool,
+    pub history: qui::History,
+    /// The panel lists what comes in instead of what goes out.
+    pub downloads: bool,
+}
+
 /// A screenshot the pill has on offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
@@ -454,6 +485,7 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    pub qui: Qui,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -546,6 +578,7 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            qui: Qui::default(),
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
@@ -574,6 +607,10 @@ impl State {
         let (s, back) = self.stretch;
         let to = self.today().add(-1 - back * s.days());
         (to.add(1 - s.days()), to)
+    }
+    /// Whether there is all it takes to ask qui.
+    pub fn has_qui(&self) -> bool {
+        self.qui.key && !self.cfg.qui.url.is_empty()
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)

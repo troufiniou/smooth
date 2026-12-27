@@ -243,6 +243,20 @@ while nothing is open, because the bar shows them. The air and the past are aske
 
 What there is to show follows [Advanced Weather Widget](https://github.com/pnedyalkov91/advanced-weather-widget) for KDE Plasma (GPL-2.0-or-later).
 
+## qBittorrent
+
+`core/qui.rs` decides what to ask [qui](https://github.com/autobrr/qui) and reads the answers, `views/qbit.rs` shows them. The questions are asked on a thread of their own, one round
+after the other, and only while the island or the panel is on show; the torrents only while the panel is. A server that does not answer is asked less and
+less, down to once a minute.
+
+- For an instance it has lost, qui keeps telling the last numbers. So what counts is whether it says “connected”, except in the first round: a qui that
+  has just started has not tried yet.
+- The key is in the Credential Manager of Windows (`platform/secret.rs`), never in `config.toml` or in the state of the interface, and `--uninstall` removes it.
+- `web::ask` is the only way out that may be unencrypted, as servers at home rarely have a certificate. It follows no redirects, so the key goes to one
+  server only.
+
+What there is to show follows [KQui](https://github.com/troufiniou/KQui-Widget) for KDE Plasma (GPL-2.0-or-later).
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its

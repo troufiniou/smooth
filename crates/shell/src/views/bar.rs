@@ -96,6 +96,7 @@ fn detail(st: &State, i: Island) -> String {
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
+        Island::Qbit => super::qbit::detail(st),
         Island::Ai => {
             let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
@@ -138,6 +139,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
+        Island::Qbit => w("qBittorrent"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -379,6 +381,36 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(4.0);
                 f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
                 f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
+            }
+        }
+        Island::Qbit => {
+            let shows = &st.cfg.qui;
+            let word = match () {
+                _ if !st.has_qui() => Some(tr("Connect")),
+                _ if st.qui.trouble.is_some() => Some(tr("Offline")),
+                _ => None,
+            };
+            // The icon tells it from the island of the network, which has the same arrows.
+            f.icon(g::TRAFFIC, 14.0, if st.has_qui() && word.is_some() { c.warn } else { c.dim });
+            if let Some(w) = word {
+                f.gap(7.0);
+                f.text(w, 12.5, 400, c.dim);
+            } else {
+                let sum = st.qui.now.as_ref().map(|l| l.sum).unwrap_or_default();
+                for (on, glyph, v) in [(shows.download, "↓", sum.down), (shows.upload, "↑", sum.up)] {
+                    if on {
+                        f.gap(8.0);
+                        f.text(glyph, 13.0, 600, c.accent);
+                        f.gap(4.0);
+                        f.sized(&speed(v as f64), "88.8 MB/s", 12.5, 400, c.text);
+                    }
+                }
+                if shows.ratio {
+                    f.gap(10.0);
+                    f.text(tr("Ratio"), 12.5, 400, c.dim);
+                    f.gap(5.0);
+                    f.sized(&super::qbit::ratio(sum.ratio()), "8.88", 12.5, 600, c.text);
+                }
             }
         }
         Island::Ai => {

@@ -113,6 +113,15 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Instances => {
+            let line = |id: u64, label: &str| {
+                let act = Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.qui.instance = id));
+                i(if st.cfg.qui.instance == id { g::CHECK } else { NONE }, label, act)
+            };
+            let mut v = vec![line(0, tr("All instances"))];
+            v.extend(st.qui.now.iter().flat_map(|l| &l.all).map(|x| line(x.id, &x.name)));
+            v
+        }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
