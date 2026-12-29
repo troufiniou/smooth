@@ -60,6 +60,10 @@ choice!(
     SwitcherAt { Middle, Bar }
 );
 choice!(
+    /// How Alt+Tab lays out the windows: side by side, or in depth, as a row that turns towards its middle or as a stack.
+    SwitcherLook { Grid, Flow, Stack }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -441,6 +445,7 @@ pub struct General {
 #[serde(default)]
 pub struct Switcher {
     pub place: SwitcherAt,
+    pub look: SwitcherLook,
     /// Pointing at a window does not choose it.
     pub by_click: bool,
     /// Leave out the windows on other screens.

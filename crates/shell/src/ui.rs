@@ -4,6 +4,7 @@ use crate::state::*;
 use smooth_compose::reading::starts_rtl;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
+use smooth_core::deck::Deck;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -246,6 +247,8 @@ pub struct Out {
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
+    /// Live pictures too, but as cards that stand in depth.
+    pub deck: Option<Deck>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// A line that changes now and then, as the words of a song do: each gives way to the next.
@@ -262,6 +265,7 @@ impl Out {
         self.spots.iter_mut().for_each(|s| flip(&mut s.r));
         self.sprites.iter_mut().for_each(|s| flip(&mut s.r));
         self.thumbs.iter_mut().for_each(|t| flip(&mut t.1));
+        self.deck.iter_mut().for_each(|d| d.mirror(w));
         self.edits.iter_mut().for_each(|e| flip(&mut e.1));
         self.pin_cells.iter_mut().chain(&mut self.leaves).chain(&mut self.caret).chain(&mut self.centre).for_each(flip);
         self.body.iter_mut().chain(&mut self.day).chain(&mut self.ring).for_each(|b| flip(&mut b.0));

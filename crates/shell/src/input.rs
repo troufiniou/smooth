@@ -12,7 +12,7 @@ use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev, Touch};
 use smooth_compose::reading::starts_rtl;
-use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
+use smooth_core::config::{Bar, General, Island, Scrolling, SwitcherLook, TrayDrop, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
 use smooth_core::i18n::{plural, tr};
@@ -445,7 +445,7 @@ impl App {
             if std::mem::replace(&mut self.st.pointed, over) != over {
                 self.dirty |= topic::VIEW;
             }
-            let chosen = over.filter(|_| !self.st.cfg.switcher.by_click);
+            let chosen = over.filter(|_| !self.st.cfg.switcher.by_click && !self.in_depth());
             if let Some(i) = self.st.switch.iter().position(|x| Some(*x) == chosen).filter(|i| *i != self.st.selected) {
                 self.st.selected = i;
                 self.dirty |= topic::VIEW;
@@ -1123,6 +1123,15 @@ impl App {
                 }
                 return;
             }
+        }
+        if self.panel() == Some(&What::Switcher) && self.in_depth() {
+            self.turned += turn.delta;
+            let steps = self.turned / 120;
+            if steps != 0 {
+                self.turned -= steps * 120;
+                self.choose(-steps as isize);
+            }
+            return;
         }
         let act = place.filter(|_| matches!(slot, Slot::Bar(_))).and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act);
         match act {
@@ -1914,6 +1923,10 @@ impl App {
         // A quick press switches at once, without showing anything.
         self.after(Tick::Switcher, 90);
     }
+    /// Cards that stand in depth move when another one is chosen. Were pointing to choose, they would run away from the pointer.
+    fn in_depth(&self) -> bool {
+        self.st.cfg.switcher.look != SwitcherLook::Grid
+    }
     fn choose(&mut self, by: isize) {
         let n = self.st.switch.len();
         if n > 0 {
@@ -1997,6 +2010,9 @@ impl App {
     }
     /// One row up or down.
     fn go_switcher(&mut self, dy: f32) {
+        if self.in_depth() {
+            return self.choose(dy as isize);
+        }
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
         // The windows come first, in their order; behind them is the button of the one that is pointed at.

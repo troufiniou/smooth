@@ -57,7 +57,7 @@ What you chose for the same letters before comes first. Pinned apps can be dragg
 Below them are all apps, as tiles or as a list with letters. Start opens out of the pill, at its button or in the middle of the screen, and the web is
 searched with the engine you like, or with an address of your own.
 
-**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete or Ctrl+W to close.
+**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete or Ctrl+W to close. It can also show them in depth, as Cover Flow or Flip 3D.
 
 **On a touch screen** a tap is a click, a finger that rests opens the menu, and lists scroll with it and go on when they are pushed.
 Tapping a text field calls the keyboard of Windows, and the bar and its panels move above it.
