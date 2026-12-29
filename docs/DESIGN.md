@@ -39,6 +39,9 @@ separately and leaves the islands in place.
 Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
 
 Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).
+Alt+Tab can turn them in depth (`shapes/deck.rs` says where the cards stand). Each is a visual with a matrix of its own, and the way from one
+place to the next is worked out once from the springs and handed over as curves (`compose/cards.rs`), so nothing of ours runs meanwhile. Where
+Windows does not give out pictures that can be turned, only the chosen window is shown, and flat.
 
 The bar can be split (`Bar::split`): the apps are a dock at the bottom then, and all the others are at the top. `Bar::edge_of` says where an island is,
 and `layout::edge_at` at which edge something opens. Each edge has a pair of windows of its own (`Board` in `overlay.rs`), because one for both would be as
@@ -656,7 +659,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `weather-open`, `weather-air`, `weather-past`, `weather-warnings`, `qbit-in`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `weather-open`, `weather-air`, `weather-past`, `weather-warnings`, `qbit-in`, `switcher`, `switcher-flow`, `switcher-stack`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

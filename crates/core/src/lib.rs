@@ -46,7 +46,7 @@ pub mod usage;
 pub mod weather;
 pub mod wheel;
 
-pub use smooth_shapes::{color, geom, rect, Rect};
+pub use smooth_shapes::{color, deck, geom, rect, Rect};
 
 /// The one place the product name lives.
 pub const APP: &str = "Smooth";

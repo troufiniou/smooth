@@ -24,6 +24,8 @@ What this copy of Smooth has besides 0.7.0.
 - The bar can be split: the pill and the other islands at the top of the screen, with everything they open dropping down from there, and
   the apps in a dock at the bottom. Turn it on under Settings → Bar → Apps in a dock at the bottom. If the bar hides, both parts come and
   go together.
+- Alt+Tab can show the windows in depth, live: as a row that turns towards its middle (Cover Flow) or as a stack (Flip 3D). Choose it
+  under Settings → Apps and windows → Alt+Tab → Appearance. The wheel goes through the windows, too, and a click takes the one you see.
 
 ### Better
 

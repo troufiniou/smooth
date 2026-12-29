@@ -1,11 +1,15 @@
 //! Alt+Tab: live pictures of every window, numbered, filtered by typing.
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::SwitcherLook;
+use smooth_core::deck::{self, around_all, Card, Deck, Pose};
 use smooth_core::i18n::tr;
-use smooth_core::rect;
+use smooth_core::{rect, Rect};
 
 const PAD: f32 = 16.0;
 const HEAD: f32 = 32.0;
+/// Below the cards that stand in depth: which one is chosen.
+const FOOT: f32 = 44.0;
 
 /// Columns and tile size for `n` windows on this screen.
 fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
@@ -34,11 +38,45 @@ fn cell(i: usize, n: usize, cols: usize) -> (f32, f32) {
     ((i % cols) as f32 + free as f32 / 2.0, row as f32)
 }
 
+/// Where all windows would stand whose cards can be seen, whichever is chosen, so that the panel keeps its size.
+fn stage(n: usize, look: SwitcherLook, w: f32) -> Vec<Pose> {
+    if look == SwitcherLook::Stack {
+        return (0..n.min(deck::BEHIND)).map(|i| deck::stack(i, w)).collect();
+    }
+    let side = n.saturating_sub(1).min(deck::BESIDE) as isize;
+    (-side..=side).map(|i| deck::flow(i, w)).collect()
+}
+/// The room of one card, how far away the eye is, and the space all of them need around the middle of the stage.
+fn depth(n: usize, look: SwitcherLook, ctx: Ctx) -> ((f32, f32), f32, Rect) {
+    let w = (ctx.w * if look == SwitcherLook::Stack { 0.36 } else { 0.29 }).min(ctx.h * 0.48 * 1.6).min(820.0).round();
+    let (card, eye) = ((w, (w / 1.6).round()), 2.2 * w);
+    let all: Vec<(f32, f32)> = stage(n, look, w).iter().flat_map(|p| p.corners(card, (0.0, 0.0), eye)).collect();
+    (card, eye, around_all(&all))
+}
+/// The cards of `windows` when the one at `chosen` is in front.
+fn cards(windows: &[isize], chosen: usize, look: SwitcherLook, w: f32) -> Vec<Card> {
+    let n = windows.len();
+    let card = |(i, window): (usize, &isize)| {
+        if look == SwitcherLook::Stack {
+            let place = (i + n - chosen % n) % n;
+            // The last one is there even if it cannot be seen: the first one goes around to its place.
+            return (place <= deck::BEHIND || place == n - 1).then(|| Card { window: *window, place, pose: deck::stack(place, w) });
+        }
+        let by = i as isize - chosen as isize;
+        (by.unsigned_abs() <= deck::BESIDE + 1).then(|| Card { window: *window, place: by.unsigned_abs(), pose: deck::flow(by, w) })
+    };
+    windows.iter().enumerate().filter_map(card).collect()
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let n = st.switch.len();
     let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
     if n == 0 {
         return (380.0, 130.0 + filter);
+    }
+    if st.cfg.switcher.look != SwitcherLook::Grid {
+        let (_, _, all) = depth(n, st.cfg.switcher.look, ctx);
+        return ((all.w + 2.0 * PAD).max(260.0).ceil(), (all.h + 2.0 * PAD + FOOT + filter).ceil());
     }
     let (cols, w, h) = grid(n, ctx);
     ((cols as f32 * w + 2.0 * PAD).max(260.0), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter)
@@ -55,6 +93,9 @@ pub fn draw(ui: &mut Ui) {
     }
     if st.switch.is_empty() {
         return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
+    }
+    if st.cfg.switcher.look != SwitcherLook::Grid {
+        return in_depth(ui, a);
     }
     let (cols, w, h) = grid(st.switch.len(), ui.ctx);
     let left = a.cx() - cols as f32 * w / 2.0;
@@ -93,6 +134,45 @@ pub fn draw(ui: &mut Ui) {
     if let Some((r, label, hwnd)) = close {
         ui.icon_button(r, g::CLOSE, &label, Act::CloseWindow(hwnd));
     }
+}
+
+/// The windows as cards in perspective. The pictures are turned by the compositor and lie above all that is painted here.
+fn in_depth(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let look = st.cfg.switcher.look;
+    let chosen = st.selected.min(st.switch.len() - 1);
+    let (card, eye, all) = depth(st.switch.len(), look, ui.ctx);
+    let mut foot = a.cut_bottom(FOOT);
+    foot.cut_top(12.0);
+    let middle = (a.cx() - all.cx(), a.cy() - all.cy());
+    let mut deck = Deck { middle, eye, size: card, cards: cards(&st.switch, chosen, look, card.0), count: st.switch.len(), round: look == SwitcherLook::Stack };
+    deck.sort();
+    // The nearest comes last and gets the click where two of them overlap.
+    for k in deck.cards.iter().filter(|k| k.pose.opacity > 0.0) {
+        let Some(win) = st.wins.iter().find(|x| x.hwnd == k.window) else { continue };
+        let r = k.pose.bounds(card, middle, eye);
+        if k.place == 0 && win.minimized {
+            // The window manager keeps the last picture of it, which covers this. One that was never open has none.
+            ui.picture(&IconRef::App(st.owner.get(&k.window).cloned().unwrap_or_default()), r.center(64.0, 64.0));
+        }
+        let s = ui.spot(r, &win.title, 9.0, Act::Window(k.window));
+        s.role = Role::Radio(k.place == 0);
+        // It would be hidden by the pictures.
+        s.glow = None;
+    }
+    ui.out.deck = Some(deck);
+    let hwnd = st.switch[chosen];
+    let Some(win) = st.wins.iter().find(|x| x.hwnd == hwnd) else { return };
+    let close = foot.cut_right(28.0).center(28.0, 28.0);
+    // As much on the other side, so that the title stands in the middle.
+    foot.cut_left(28.0);
+    let wide = (ui.p.measure(&win.title, 14.0, 600).ceil() + 1.0 + 28.0).min(foot.w);
+    let mut t = foot.center(wide, foot.h);
+    let id = st.owner.get(&hwnd).cloned().unwrap_or_default();
+    ui.picture(&IconRef::App(id), t.cut_left(20.0).center(20.0, 20.0));
+    t.cut_left(8.0);
+    ui.text(&win.title, t, 14.0, 600, c.text);
+    ui.icon_button(close, g::CLOSE, &format!("{} {}", tr("Close"), win.title), Act::CloseWindow(hwnd));
 }
 
 #[cfg(test)]
@@ -150,6 +230,51 @@ mod tests {
         let mut asked: Vec<String> = st.wanted.borrow_mut().drain().collect();
         asked.sort();
         assert_eq!(asked, [r"C:\a.png", "a", "b"], "its own one as well, until the chosen one is there");
+    }
+
+    #[test]
+    fn windows_in_depth_fit_the_screen_and_the_panel() {
+        for look in [SwitcherLook::Flow, SwitcherLook::Stack] {
+            for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (1080.0, 1920.0), (3440.0, 1440.0), (960.0, 540.0)] {
+                let ctx = Ctx { apps: 0, monitor: 0, w, h };
+                for n in 1..30 {
+                    let (card, eye, all) = depth(n, look, ctx);
+                    assert!(all.w + 2.0 * PAD <= w * 0.92 && all.h + 2.0 * PAD + FOOT + 40.0 <= h * 0.8, "{look:?} {n} on {w}x{h}: {all:?}");
+                    let windows: Vec<isize> = (1..=n as isize).collect();
+                    for chosen in 0..n {
+                        let cards = cards(&windows, chosen, look, card.0);
+                        assert_eq!(cards.iter().find(|c| c.place == 0).map(|c| c.window), Some(windows[chosen]));
+                        for c in cards.iter().filter(|c| c.pose.opacity > 0.0) {
+                            let b = c.pose.bounds(card, (0.0, 0.0), eye);
+                            assert!(b.x >= all.x - 0.1 && b.right() <= all.right() + 0.1 && b.y >= all.y - 0.1 && b.bottom() <= all.bottom() + 0.1, "{look:?} {n} {chosen}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_stack_goes_around_and_a_row_does_not() {
+        let places = |chosen, look| cards(&[1, 2, 3, 4], chosen, look, 600.0).iter().map(|c| (c.window, c.place)).collect::<Vec<_>>();
+        assert_eq!(places(1, SwitcherLook::Stack), [(1, 3), (2, 0), (3, 1), (4, 2)]);
+        assert_eq!(places(1, SwitcherLook::Flow), [(1, 1), (2, 0), (3, 1), (4, 2)]);
+    }
+
+    #[test]
+    fn in_depth_a_click_takes_the_card_in_front() {
+        for look in [SwitcherLook::Flow, SwitcherLook::Stack] {
+            let mut st = state();
+            st.cfg.switcher.look = look;
+            st.selected = 1;
+            let out = out(&mut st, &[(1, "", false), (2, "", true), (3, "", false)]);
+            let deck = out.deck.expect("cards");
+            assert!(out.thumbs.is_empty() && deck.cards.len() == 3);
+            let (x, y) = deck.front().unwrap().pose.bounds(deck.size, deck.middle, deck.eye).center_point();
+            let hit = out.spots.iter().rev().find(|s| s.r.contains(x, y)).map(|s| s.act.clone());
+            assert!(matches!(hit, Some(Act::Window(2))), "{look:?}");
+            assert!(matches!(out.spots.last().unwrap().act, Act::CloseWindow(2)));
+        }
     }
 
     #[test]
