@@ -55,12 +55,16 @@ pub fn calendar(typed: &str) -> Option<String> {
 /// `file:///…` links and paths in quotes copied from Explorer are accepted too.
 pub fn calendar_file(typed: &str) -> Option<String> {
     let raw = typed.trim().trim_matches('"');
-    let path = Path::new(raw.strip_prefix("file:///").unwrap_or(raw));
-    let ics = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ics"));
-    if !ics || !path.is_file() {
-        return None;
+    let there = |path: &str| {
+        let path = Path::new(path);
+        let ics = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ics"));
+        (ics && path.is_file()).then(|| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().into_owned())
+    };
+    match raw.strip_prefix("file:///") {
+        // A browser writes a space as `%20`. Who types the link may not, and names can have a `%` of their own.
+        Some(path) => there(&crate::toast::decode(path)).or_else(|| there(path)),
+        None => there(raw),
     }
-    Some(std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().into_owned())
 }
 
 /// A username, @mention or pasted GitHub profile address.
@@ -147,6 +151,20 @@ mod tests {
         assert_eq!(calendar_file("https://a.example/B.ics"), None);
         assert_eq!(calendar_file("missing.ics"), None);
         let _ = std::fs::remove_file(path);
+    }
+    #[test]
+    fn links_to_calendar_files_may_be_escaped() {
+        let dir = std::env::temp_dir().join(format!("smooth-calendar-links-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = |name: &str| format!("file:///{}/{name}", dir.to_str().unwrap().replace('\\', "/"));
+        for (name, written) in [("Đà Nẵng #100%.ics", "%C4%90%C3%A0%20N%E1%BA%B5ng%20%23100%25.ics"), ("Work #1.ics", "Work #1.ics"), ("100%.ics", "100%.ics"), ("a%20b.ics", "a%20b.ics")] {
+            std::fs::write(dir.join(name), "").unwrap();
+            assert_eq!(calendar_file(&link(written)).map(std::path::PathBuf::from), Some(dir.join(name)), "{written}");
+        }
+        // Where both are there, the link means what it says.
+        std::fs::write(dir.join("a b.ics"), "").unwrap();
+        assert_eq!(calendar_file(&link("a%20b.ics")).map(std::path::PathBuf::from), Some(dir.join("a b.ics")));
+        let _ = std::fs::remove_dir_all(dir);
     }
     #[test]
     fn picks_a_london() {
