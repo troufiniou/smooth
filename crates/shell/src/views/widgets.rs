@@ -8,6 +8,7 @@ use smooth_core::i18n::{pair, plural, span, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player};
+use smooth_platform::stats::{By, Gpu};
 use smooth_platform::wins::Win;
 
 pub const PAD: f32 = 18.0;
@@ -27,13 +28,15 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Gpu => (340.0, (PAD * 2.0 + 30.0 + 92.0 + CARD + st.stats.gpus.len().saturating_sub(1) as f32 * LINE + 34.0 + TOP as f32 * 38.0).min(max)),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
+            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
             Island::Qbit => super::qbit::size(st, max),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
+            Island::Tray => super::quick::tray_size(st, ctx),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
@@ -52,6 +55,14 @@ pub fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
     ui.text(s, h, 15.0, 600, ui.c.text);
 }
 
+/// The same with a way to the Task Manager, for those who want to know more.
+fn meter_title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
+    ui.icon_button(rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0), g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe")));
+    let mut t = rect(a.x, a.y, a.w - 34.0, a.h);
+    title(ui, &mut t, s, right);
+    *a = rect(a.x, t.y, a.w, t.h);
+}
+
 pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
@@ -63,33 +74,42 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             return;
         }
+        What::Widget(Island::Tray) => return super::quick::tray_panel(ui),
         What::Widget(i) => *i,
         _ => return,
     };
     match i {
         Island::Memory => {
             let s = &st.stats;
-            let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
-            title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
-            big(ui, &mut a, v, tr("in use"));
-            top(ui, a, true);
+            meter_title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
+            big(ui, &mut a, part(s.mem_used, s.mem_total), tr("in use"));
+            top(ui, a, By::Memory);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
-            let mut r = a.cut_top(80.0);
-            a.cut_top(12.0);
-            ui.card(r);
-            r = r.inset(14.0, 12.0);
-            ui.text(&percent(st.stats.cpu), r.cut_left(86.0), 26.0, 600, c.text);
-            let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-            while h.len() < 60 {
-                h.insert(0, 0.0);
+            let up = if st.stats.uptime > 0 { tr("Up for {}").replace("{}", &span(st.stats.uptime)) } else { String::new() };
+            meter_title(ui, &mut a, tr("Processor"), &up);
+            lately(ui, &mut a, st.stats.cpu, &st.cpu);
+            top(ui, a, By::Cpu);
+        }
+        Island::Gpu => {
+            meter_title(ui, &mut a, tr("Graphics card"), "");
+            let Some((g, others)) = st.stats.gpus.split_first() else {
+                return ui.empty(a, g::INFO, tr("No graphics card found"), "");
+            };
+            lately(ui, &mut a, g.load, &st.gpu);
+            let r = a.cut_top(CARD);
+            card(ui, rect(r.x, r.y - 4.0, r.w, r.h - 4.0), g);
+            for g in others {
+                let mut r = a.cut_top(LINE);
+                ui.right(&percent(g.load), r.cut_right(48.0).offset(-14.0, 0.0), 12.0, 600, c.dim);
+                ui.text(&g.name, r.inset(14.0, 0.0), 12.0, 400, c.dim);
             }
-            ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.cpu), true);
-            top(ui, a, false);
+            top(ui, a, By::Gpu);
         }
         Island::Network => {
-            title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
+            let bar = &st.cfg.bar;
+            let name = if bar.adapter.is_empty() { &st.net.name } else { &st.stats.adapter };
+            meter_title(ui, &mut a, tr("Network"), if name.is_empty() { tr("Not connected") } else { name });
             let r = a.cut_top(138.0);
             a.cut_top(12.0);
             ui.card(r);
@@ -101,29 +121,27 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 }
                 ui.p.chart(r.inset(12.0, 16.0), &h, 2.0, col, k == 0);
             }
-            ui.right(&speed(peak as f64), rect(r.x, r.y + 5.0, r.w - 10.0, 14.0), 10.5, 400, c.faint);
+            ui.right(&speed(bar, peak as f64), rect(r.x, r.y + 5.0, r.w - 10.0, 14.0), 10.5, 400, c.faint);
             for (r, (l, v, col)) in a.columns(2, 10.0).into_iter().zip([(tr("Download"), st.stats.down, c.accent), (tr("Upload"), st.stats.up, c.good)]) {
                 ui.card(r);
                 ui.p.circle(r.x + 17.0, r.y + 21.0, 4.0, col);
                 ui.text(l, rect(r.x + 28.0, r.y + 11.0, r.w - 34.0, 18.0), 12.0, 400, c.dim);
-                ui.text(&speed(v), rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), 15.0, 600, c.text);
+                ui.text(&speed(bar, v), rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), 15.0, 600, c.text);
             }
         }
         Island::Disk => {
-            title(ui, &mut a, tr("Disks"), "");
+            meter_title(ui, &mut a, tr("Disks"), "");
             a.cut_top(4.0);
             for d in &st.stats.disks {
                 let r = a.cut_top(72.0).inset(0.0, 4.0);
                 ui.card(r);
                 let mut q = r.inset(14.0, 11.0);
-                let name = if d.label.is_empty() { format!("{} {}:", tr("Disk"), d.letter) } else { format!("{} ({}:)", d.label, d.letter) };
+                let name = d.name();
                 let mut t = q.cut_top(20.0);
                 ui.right(&format!("{} · {}", tr("{} active").replace("{}", &percent(d.busy)), tr("{} free").replace("{}", &bytes(d.free))), t.cut_right(180.0), 12.0, 400, c.dim);
                 ui.text(&name, t, 13.0, 600, c.text);
                 let b = rect(q.x, q.bottom() - 10.0, q.w, 7.0);
-                let v = 1.0 - d.free as f32 / d.total.max(1) as f32;
-                ui.p.fill(b, 3.5, c.track);
-                ui.p.fill(rect(b.x, b.y, (b.w * v).max(7.0), b.h), 3.5, load_color(&c, v));
+                level(ui, b, 1.0 - part(d.free, d.total));
                 ui.spot(r, &name, 16.0, Act::Url(format!("{}:\\", d.letter)));
             }
             a.cut_top(6.0);
@@ -142,25 +160,67 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
         }
         Island::Apps => {
-            let tasks = st.tasks_on(ui.ctx.monitor);
-            let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
-            for (n, t) in rest.iter().enumerate() {
-                let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
-                let name = st.app_name(&t.id);
-                let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
-                s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-                ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
-                ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
-                if !t.windows.is_empty() {
-                    let col = if st.alert(t) { c.warn } else { c.accent };
-                    ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
-                }
-            }
+            let n = st.tasks_on(ui.ctx.monitor).len().saturating_sub(ui.ctx.apps);
+            ui.out.body = Some((ui.p.area().inset(12.0, 12.0), n.div_ceil(5) as f32 * 86.0));
         }
         _ => {}
     }
 }
 
+/// The apps there was no room for on the bar.
+fn more_apps(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let tasks = st.tasks_on(ui.ctx.monitor);
+    let mut a = ui.p.area();
+    for row in tasks[ui.ctx.apps.min(tasks.len())..].chunks(5) {
+        let mut line = a.cut_top(86.0);
+        for t in row {
+            let r = line.cut_left(84.0).inset(2.0, 2.0);
+            let AppButton { name, act, menu, .. } = button(st, t);
+            ui.spot(r, &name, 14.0, act).alt = menu;
+            let icon = rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0);
+            ui.picture(&IconRef::App(t.id.clone()), icon);
+            if let Some(b) = st.badge(t) {
+                b.draw(ui.p, b.place(icon));
+            }
+            ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
+            if !t.windows.is_empty() {
+                let col = if st.alert(t) { c.warn } else { c.accent };
+                ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
+            }
+        }
+    }
+}
+
+/// The place of the graphics card that is shown.
+const CARD: f32 = 84.0;
+fn card(ui: &mut Ui, r: Rect, g: &Gpu) {
+    let c = ui.c;
+    ui.card(r);
+    let mut q = r.inset(14.0, 10.0);
+    let mut t = q.cut_top(20.0);
+    if let Some(v) = g.celsius {
+        ui.right(&celsius(v), t.cut_right(52.0), 13.0, 600, c.text);
+    }
+    ui.text(&g.name, t, 13.0, 600, c.text);
+    t = q.cut_top(20.0);
+    ui.right(&format!("{} / {}", bytes(g.used), bytes(g.total)), t.cut_right(150.0), 12.0, 400, c.dim);
+    ui.text(tr("Video memory"), t, 12.0, 400, c.dim);
+    level(ui, rect(q.x, q.y + 5.0, q.w, 7.0), part(g.used, g.total));
+}
+fn level(ui: &Ui, r: Rect, v: f32) {
+    ui.p.fill(r, r.h / 2.0, ui.c.track);
+    ui.p.fill(rect(r.x, r.y, (r.w * v.min(1.0)).max(r.h), r.h), r.h / 2.0, load_color(&ui.c, v));
+}
+/// A load now, and how it was in the last minute.
+fn lately(ui: &mut Ui, a: &mut Rect, load: f32, loads: &std::collections::VecDeque<f32>) {
+    let mut r = a.cut_top(80.0);
+    a.cut_top(12.0);
+    ui.card(r);
+    r = r.inset(14.0, 12.0);
+    ui.text(&percent(load), r.cut_left(86.0), 26.0, 600, ui.c.text);
+    curve(ui, r, loads, 60, 2.0);
+}
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     let c = ui.c;
     let r = a.cut_top(80.0);
@@ -177,19 +237,35 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
 /// Small loads with a digit after the point, or everything would be 0%.
 fn share(v: f32) -> String {
     let p = v * 100.0;
-    let s = if p < 9.95 { format!("{p:.1}") } else { format!("{p:.0}") };
-    smooth_core::i18n::percent(if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s })
+    smooth_core::i18n::percent(if p < 9.95 { tenths(p as f64) } else { format!("{p:.0}") })
 }
-fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
+fn top(ui: &mut Ui, mut a: Rect, by: By) {
     let (st, c) = (ui.st, ui.c);
-    ui.text(if memory { tr("Takes the most memory") } else { tr("Works the hardest") }, a.cut_top(28.0), 12.5, 600, c.dim);
+    let head = match by {
+        By::Memory => tr("Takes the most memory"),
+        By::Cpu => tr("Works the hardest"),
+        By::Gpu => tr("Uses it the most"),
+    };
+    ui.text(head, a.cut_top(28.0), 12.5, 600, c.dim);
     a.cut_top(6.0);
-    for p in st.top.iter().take(TOP) {
+    for p in st.top.iter().take(TOP.min((a.h / 38.0) as usize)) {
         let mut r = a.cut_top(38.0);
+        let name = st.app_name(&p.exe);
+        let act = super::menu::program(p);
         ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
+        let all = rect(a.x - 8.0, r.y, a.w + 16.0, r.h);
         r.cut_left(10.0);
-        ui.right(&if memory { bytes(p.memory) } else { share(p.cpu) }, r.cut_right(74.0), 12.5, 600, c.text);
-        ui.text(&st.app_name(&p.exe), r, 13.0, 400, c.text);
+        let says = match by {
+            By::Memory => bytes(p.memory),
+            By::Cpu => share(p.cpu),
+            By::Gpu => share(p.gpu),
+        };
+        if let Some(act) = act {
+            let s = ui.spot(all, &name, 11.0, act.clone());
+            (s.alt, s.detail) = (act, says.clone());
+        }
+        ui.right(&says, r.cut_right(74.0), 12.5, 600, c.text);
+        ui.text(&name, r, 13.0, 400, c.text);
     }
 }
 
@@ -208,6 +284,7 @@ pub fn window_name(w: &Window) -> String {
 fn plans(st: &State) -> impl Iterator<Item = &Plan> {
     st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)
 }
+const GAP: f32 = 10.0;
 const HEAD: f32 = 30.0;
 const LIMIT: f32 = 44.0;
 const LINE: f32 = 20.0;
@@ -218,10 +295,13 @@ fn trouble(p: &Plan, now: i64) -> Option<String> {
 }
 fn plan_height(p: &Plan, now: i64) -> f32 {
     let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
-    26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + 10.0
+    26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE
 }
 fn plans_height(st: &State) -> f32 {
-    plans(st).map(|p| plan_height(p, utc(st))).sum()
+    // The scroll extent and the space reserved by size() must agree. A gap
+    // belongs between cards, never after the last one.
+    let now = utc(st);
+    plans(st).enumerate().map(|(i, p)| plan_height(p, now) + if i == 0 { 0.0 } else { GAP }).sum()
 }
 
 fn limits(ui: &mut Ui, mut a: Rect) {
@@ -303,6 +383,12 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = &st.cfg.feeds.github;
+    let profile = Act::Url(format!("https://github.com/{user}"));
+    if !user.is_empty() {
+        // Also the way to see whether the name is right, as long as there is nothing else.
+        let w = ui.p.measure(user, 12.5, 400) + 16.0;
+        ui.spot(rect(a.right() + 8.0 - w, a.y, w, 24.0), tr("Open profile"), 8.0, profile.clone());
+    }
     title(ui, &mut a, "GitHub", user);
     if user.is_empty() || st.github.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
@@ -311,11 +397,12 @@ fn github(ui: &mut Ui, mut a: Rect) {
     }
     let today = st.today();
     let sum = |n: i64| st.github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
-    let row = a.cut_top(56.0).columns(3, 8.0);
-    for (r, (l, v)) in row.into_iter().zip([(tr("Today"), sum(1)), (tr("Week"), sum(7)), (tr("Streak"), streak(st, today))]) {
+    let row = a.cut_top(56.0).columns(4, 8.0);
+    let days = |n| plural(n, "day", "days");
+    for (r, (l, v)) in row.into_iter().zip([(tr("Today").into(), sum(1)), (days(7), sum(7)), (days(30), sum(30)), (tr("Streak").into(), streak(st, today))]) {
         ui.card(r);
-        ui.text(&v.to_string(), rect(r.x + 13.0, r.y + 7.0, r.w - 20.0, 24.0), 18.0, 600, c.text);
-        ui.text(l, rect(r.x + 13.0, r.y + 31.0, r.w - 20.0, 16.0), 11.5, 400, c.dim);
+        ui.text(&v.to_string(), rect(r.x + 11.0, r.y + 7.0, r.w - 14.0, 24.0), 18.0, 600, c.text);
+        ui.text(&l, rect(r.x + 11.0, r.y + 31.0, r.w - 14.0, 16.0), 11.5, 400, c.dim);
     }
     a.cut_top(12.0);
     let weeks = 24;
@@ -328,7 +415,7 @@ fn github(ui: &mut Ui, mut a: Rect) {
         }
     }
     let area = rect(a.x, a.y, a.w, 7.0 * cell);
-    ui.spot(area, tr("Open profile"), 6.0, Act::Url(format!("https://github.com/{user}"))).glow = None;
+    ui.spot(area, tr("Open profile"), 6.0, profile).glow = None;
 }
 fn streak(st: &State, today: Date) -> u64 {
     let n = |d: Date| st.github.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
@@ -366,7 +453,7 @@ fn screen(ui: &mut Ui, mut a: Rect) {
     for (d, r) in week.into_iter().zip(t.columns(7, 8.0)) {
         let v = st.screen.total(d) as f32 / max;
         let bar = rect(r.x + 4.0, r.y, r.w - 8.0, r.h - 24.0);
-        ui.p.fill(bar, 8.0, c.card);
+        ui.plate(bar, 8.0, c.card);
         let q = rect(bar.x, bar.bottom() - (bar.h * v).max(if v > 0.0 { 8.0 } else { 0.0 }), bar.w, (bar.h * v).max(8.0));
         if v > 0.0 {
             ui.p.fill(q, 8.0, if d == day { c.accent } else { c.accent.alpha(0.38) });
@@ -408,7 +495,7 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
 
 /// All windows of one app, as live pictures.
 fn app_windows(ui: &mut Ui, id: &str) {
-    let (st, c) = (ui.st, ui.c);
+    let st = ui.st;
     let list = st.windows_on(id, ui.ctx.monitor);
     let mut area = ui.p.area();
     let player = preview_player(st, id);
@@ -424,7 +511,7 @@ fn app_windows(ui: &mut Ui, id: &str) {
         let r = rect(13.0 + (n % 4) as f32 * 236.0, 13.0 + (n / 4) as f32 * step, PREVIEW.0, step - 6.0);
         let on = w.hwnd == st.active;
         if on {
-            ui.p.fill(r, 15.0, c.accent.alpha(0.18));
+            ui.chosen(r, 15.0, 0.18);
         }
         ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
         preview(ui, w, r, true, player);
@@ -435,28 +522,30 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     let mut h = rect(r.x + 10.0, r.y + 4.0, r.w - 14.0, 28.0);
     let x = h.cut_right(26.0);
     if closes {
-        ui.icon_button(x.center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd));
+        ui.icon_button(x.center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd)).tip = None;
     }
     ui.text(&w.title, h, 12.0, 400, ui.c.text);
     let shot = rect(r.x + 8.0, r.y + 34.0, r.w - 16.0, r.h - 42.0);
     if shot.h <= 0.0 {
         return;
     }
-    ui.p.fill(shot, 9.0, ui.c.card);
-    if !w.minimized {
-        ui.out.thumbs.push((w.hwnd, shot));
-    } else if let Some(id) = ui.st.owner.get(&w.hwnd) {
+    ui.plate(shot, 9.0, ui.c.card);
+    if w.minimized {
         if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
             if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {
                 let side = (shot.h - 16.0).min(104.0);
                 let tint = music_color(ui.st);
-                ui.p.fill_gradient(shot, 9.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.08))], true);
+                ui.wash(shot, 9.0, tint, 0.08);
                 ui.p.image(&cover.1, shot.center(side, side), 10.0, 1.0);
                 return;
             }
         }
-        ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
+        // The window manager keeps the last picture of it, which covers this. One that was never open has none.
+        if let Some(id) = ui.st.owner.get(&w.hwnd) {
+            ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
+        }
     }
+    ui.out.thumbs.push((w.hwnd, shot));
 }
 
 pub fn body(ui: &mut Ui, w: &What) {
@@ -464,14 +553,20 @@ pub fn body(ui: &mut Ui, w: &What) {
     let mut a = ui.p.area();
     if *w == What::Widget(Island::Ai) {
         let all: Vec<_> = plans(st).cloned().collect();
-        for p in &all {
-            let r = a.cut_top(plan_height(p, utc(st)));
-            plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
+        let now = utc(st);
+        for (i, p) in all.iter().enumerate() {
+            if i > 0 {
+                a.cut_top(GAP);
+            }
+            plan(ui, a.cut_top(plan_height(p, now)), p);
         }
         return;
     }
     if *w == What::Widget(Island::Qbit) {
         return super::qbit::body(ui);
+    }
+    if *w == What::Widget(Island::Apps) {
+        return more_apps(ui);
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;
@@ -481,7 +576,7 @@ pub fn body(ui: &mut Ui, w: &What) {
             let r = rect(r.x, r.y, r.w, r.h - 8.0);
             match st.icon(&format!("wall:{p}")) {
                 Some(b) => ui.p.image(&b, r, 12.0, 1.0),
-                None => ui.p.fill(r, 12.0, ui.c.card),
+                None => ui.plate(r, 12.0, ui.c.card),
             }
             let name = smooth_platform::util::file_stem(p);
             ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));
@@ -492,6 +587,25 @@ pub fn body(ui: &mut Ui, w: &What) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limits_fit_the_last_warning_and_scroll_only_at_the_screen_edge() {
+        let mut st = example();
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let panel = What::Widget(Island::Ai);
+        assert_eq!(size(&st, ctx, &panel).1, PAD * 2.0 + 34.0 + 210.0);
+        for i in 1..=5 {
+            let w = Window { label: String::new(), used: 87.0, resets_at: utc(&st) + 4000, length: 7200 };
+            st.accounts.push(Plan { id: i.to_string(), windows: vec![w], spare: 1, ..Default::default() });
+            let cards = i as f32 * (26.0 + HEAD + LIMIT + 2.0 * LINE) + (i - 1) as f32 * GAP;
+            assert_eq!(plans_height(&st), cards);
+            assert_eq!(size(&st, ctx, &panel).1, PAD * 2.0 + 34.0 + cards);
+        }
+        assert_eq!(size(&st, Ctx { h: 520.0, ..ctx }, &panel).1, 430.0);
+        st.cfg.ai.accounts.insert("5".into(), Seat::Hidden);
+        assert_eq!(plans(&st).count(), 4);
+        assert_eq!(size(&st, ctx, &panel).1, PAD * 2.0 + 34.0 + plans_height(&st));
+    }
 
     fn example() -> State {
         let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
@@ -513,6 +627,12 @@ mod tests {
         st.players[1].app = "Work.Id".into();
         assert!(preview_player(&st, "Player").is_none());
         assert_eq!(preview_player(&st, "Work").unwrap().key, 2);
+    }
+
+    #[test]
+    fn whole_numbers_have_no_zero_behind_them() {
+        assert_eq!([80 << 20, 900 << 20, 3 << 29, 16 << 30].map(bytes), ["80 MB", "900 MB", "1.5 GB", "16 GB"]);
+        assert_eq!([0.0, 0.004, 0.06, 0.0999, 0.12].map(share), ["0%", "0.4%", "6%", "10%", "12%"]);
     }
 
     #[test]
@@ -554,5 +674,54 @@ mod tests {
         st.cfg.home.media = true;
         ctx.h = 300.0;
         assert_eq!(size(&st, ctx, &what).1, 210.0);
+    }
+
+    #[test]
+    fn minimized_windows_have_a_picture_too_unless_they_play() {
+        use windows::Win32::System::WinRT::*;
+        // The compositor wants one on its thread.
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+        let gfx = smooth_compose::Gfx::new().unwrap();
+        let ctx = Ctx { w: 1920.0, h: 1080.0, monitor: 1, apps: 1 };
+        let what = What::Windows("Player".into());
+        let shown = |st: &State| {
+            let (w, h) = size(st, ctx, &what);
+            let mut list = vec![];
+            gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| {
+                p.inner(rect(0.0, 0.0, w, h), |p| {
+                    let mut ui = Ui::new(p, st, ctx);
+                    draw(&mut ui, &what);
+                    list = ui.out.thumbs.iter().map(|t| t.0).collect();
+                })
+            })
+            .unwrap();
+            list
+        };
+        let mut st = example();
+        let open = shown(&st);
+        st.wins.iter_mut().for_each(|w| w.minimized = true);
+        assert!(!open.is_empty());
+        assert_eq!(shown(&st), open);
+        // The cover of what plays says more than the window did.
+        let app = st.wins[0].aumid.clone();
+        st.players[1].app = app.clone();
+        st.cover = Some((std::sync::Arc::new(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }), smooth_compose::Bitmap::new(1, 1, vec![255; 4]), None));
+        st.track = Some(smooth_platform::media::Track {
+            app,
+            title: "Song".into(),
+            artist: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 0.0,
+            at: std::time::Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: false,
+            sources: 1,
+            source: None,
+        });
+        assert!(shown(&st).is_empty());
     }
 }

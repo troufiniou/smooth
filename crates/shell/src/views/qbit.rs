@@ -77,7 +77,7 @@ pub fn detail(st: &State) -> String {
     match (&st.qui.now, st.qui.trouble) {
         _ if !st.has_qui() => tr("Not connected").into(),
         (_, Some(t)) => reason(t),
-        (Some(l), _) => format!("{} {}, {} {}", tr("Download"), speed(l.sum.down as f64), tr("Upload"), speed(l.sum.up as f64)),
+        (Some(l), _) => format!("{} {}, {} {}", tr("Download"), speed(&st.cfg.bar, l.sum.down as f64), tr("Upload"), speed(&st.cfg.bar, l.sum.up as f64)),
         _ => String::new(),
     }
 }
@@ -130,7 +130,7 @@ pub fn draw(ui: &mut Ui, mut a: Rect) {
     for (v, col, fill) in [(points.iter().map(|p| p.0 as f32 / peak).collect::<Vec<_>>(), c.accent, true), (points.iter().map(|p| p.1 as f32 / peak).collect(), c.good, false)] {
         ui.p.chart(rect(r.x + 12.0, r.y + 22.0, r.w - 24.0, r.h - 34.0), &v, 2.0, col, fill);
     }
-    ui.right(&format!("{} · {}", span(300), speed(peak as f64)), rect(r.x, r.y + 5.0, r.w - 12.0, 14.0), 10.5, 400, c.faint);
+    ui.right(&format!("{} · {}", span(300), speed(&st.cfg.bar, peak as f64)), rect(r.x, r.y + 5.0, r.w - 12.0, 14.0), 10.5, 400, c.faint);
 
     let row = a.cut_top(CARDS).columns(3, 8.0);
     a.cut_top(GAP);
@@ -144,8 +144,8 @@ pub fn draw(ui: &mut Ui, mut a: Rect) {
         }
     };
     let cards = [
-        (tr("Download"), speed(sum.down as f64), session(ui, sum.session.0), Some(c.accent)),
-        (tr("Upload"), speed(sum.up as f64), session(ui, sum.session.1), Some(c.good)),
+        (tr("Download"), speed(&st.cfg.bar, sum.down as f64), session(ui, sum.session.0), Some(c.accent)),
+        (tr("Upload"), speed(&st.cfg.bar, sum.up as f64), session(ui, sum.session.1), Some(c.good)),
         (tr("Ratio"), ratio(sum.ratio()), if sum.ever.is_some() { tr("Total") } else { tr("Session") }.into(), None),
     ];
     for (r, (l, v, sub, col)) in row.into_iter().zip(cards) {
@@ -169,7 +169,7 @@ pub fn draw(ui: &mut Ui, mut a: Rect) {
         for (i, f) in parts {
             let mut l = q.cut_top(PART);
             let (s, col) = match f {
-                Some(f) => (format!("↓ {}   ↑ {}", speed(f.down as f64), speed(f.up as f64)), c.dim),
+                Some(f) => (format!("↓ {}   ↑ {}", speed(&st.cfg.bar, f.down as f64), speed(&st.cfg.bar, f.up as f64)), c.dim),
                 None => (tr("Does not answer").into(), c.warn),
             };
             let w = ui.p.measure(&s, 12.0, 400) + 4.0;
@@ -234,7 +234,7 @@ pub fn body(ui: &mut Ui) {
         facts.extend(place);
         facts.retain(|f| !f.is_empty());
         let (v, col) = if down { (t.down, c.accent) } else { (t.up, c.good) };
-        let v = speed(v as f64);
+        let v = speed(&st.cfg.bar, v as f64);
         let s = ui.spot(r, &t.name, 12.0, Act::Url(format!("{}/instances/{}", st.cfg.qui.url, t.instance)));
         s.detail = format!("{v}, {}", facts.join(", "));
         let q = r.inset(10.0, 5.0);
