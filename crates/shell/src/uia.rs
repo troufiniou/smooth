@@ -111,11 +111,13 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
 
 /// Copy what is shown now.
 pub fn publish(a: &App) {
-    let all = a.screens.iter().map(|s| {
+    // Each window has what is in it, and that of the dock only the apps.
+    let windows = a.screens.iter().flat_map(|s| s.inputs().map(move |win| (s, win)));
+    let all = windows.map(|(s, win)| {
         let mut out = Snap { origin: (s.m.x, s.m.y), ..Default::default() };
         let slots = [Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note].into_iter().chain(s.bar.iter().map(|b| Slot::Bar(b.0)));
         for slot in slots {
-            let Some(f) = s.surface(slot).filter(|_| !matches!(slot, Slot::Bar(i) if !s.side.shows(i))) else { continue };
+            let Some(f) = s.surface(slot).filter(|_| s.input_of(slot) == win && !matches!(slot, Slot::Bar(i) if !s.side.shows(i))) else { continue };
             let group = surface_no(slot) << 20 | GROUP;
             let px = |r: Rect| crate::surface::px(r, s.scale);
             let node = Node { id: group, parent: 0, name: crate::views::title(&a.st, &f.what), role: None, r: px(f.rect), value: 0.0, text: None, secret: false, hidden: false };
@@ -144,10 +146,10 @@ pub fn publish(a: &App) {
                 });
             }
         }
-        if let Some((_, slot, p)) = a.focus.filter(|f| f.0 == s.input) {
+        if let Some((_, slot, p)) = a.focus.filter(|f| f.0 == s.input && s.input_of(f.1) == win) {
             out.focus = encode(slot, p);
         }
-        (s.input, Rc::new(out))
+        (win, Rc::new(out))
     });
     let all: HashMap<_, _> = all.collect();
     SNAPS.set(all);
@@ -184,6 +186,7 @@ pub fn focused(a: &App) {
     let Some((win, slot, p)) = a.focus else { return };
     if listening() {
         publish(a);
+        let win = a.screens.iter().find(|s| s.input == win).map_or(win, |s| s.input_of(slot));
         let it: IRawElementProviderSimple = Item { win, id: encode(slot, p) }.into();
         unsafe {
             let _ = UiaRaiseAutomationEvent(&it, UIA_AutomationFocusChangedEventId);

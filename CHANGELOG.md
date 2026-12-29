@@ -21,6 +21,9 @@ What this copy of Smooth has besides 0.7.0.
 - An island for qBittorrent shows how fast your torrents come in and go out. Its panel has a chart, the ratio and the torrents that
   move right now. It needs [qui](https://github.com/autobrr/qui): enter its address and an API key under Settings → Weather and
   accounts. Windows keeps the key, not the settings file.
+- The bar can be split: the pill and the other islands at the top of the screen, with everything they open dropping down from there, and
+  the apps in a dock at the bottom. Turn it on under Settings → Bar → Apps in a dock at the bottom. If the bar hides, both parts come and
+  go together.
 
 ### Better
 

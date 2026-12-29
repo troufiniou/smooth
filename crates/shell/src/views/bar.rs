@@ -509,6 +509,14 @@ fn edge(st: &State) -> Edge {
         e => e,
     }
 }
+/// The same for the apps, which can be a dock at another one.
+fn edge_of_apps(st: &State) -> Edge {
+    if st.cfg.bar.split() {
+        st.cfg.bar.edge_of(Island::Apps)
+    } else {
+        edge(st)
+    }
+}
 /// The middle of a slot, so long along the bar and so deep.
 fn cell(slot: Rect, edge: Edge, long: f32, deep: f32) -> Rect {
     let (w, h) = edge.turn((long, deep));
@@ -1083,7 +1091,7 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
-    let (c, edge) = (f.c, edge(st));
+    let (c, edge) = (f.c, edge_of_apps(st));
     let icon = st.cfg.bar.icon_size;
     let title = titles(st, ctx).0;
     f.gap(5.0);

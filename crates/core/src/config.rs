@@ -49,7 +49,7 @@ choice!(
 );
 choice!(
     /// Ready-made places for the islands: all in the middle, or Start and the apps on the left and the clock on the right.
-    Layout { Middle, Windows }
+    Layout { Middle, Windows, Split }
 );
 choice!(
     /// Whether the bar lies on one strip of glass from side to side: never, while a window fills the screen, or always.
@@ -476,6 +476,8 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// The apps are a dock at the bottom, and all the others stay at the top, see `split`.
+    pub dock: bool,
     /// The islands in the middle, and those at the two ends of the screen, each from left to right. None is there twice.
     pub order: Vec<Island>,
     pub left: Vec<Island>,
@@ -676,7 +678,11 @@ impl Bar {
             return Some(Layout::Middle);
         }
         let at = [Island::Apps, Island::Pill, Island::Status].map(|i| self.zone(i));
-        (at == [Some(Zone::Left), Some(Zone::Middle), Some(Zone::Right)]).then_some(Layout::Windows)
+        match at {
+            [Some(Zone::Left), Some(Zone::Middle), Some(Zone::Right)] => Some(Layout::Windows),
+            [Some(Zone::Middle), Some(Zone::Middle), Some(Zone::Right)] if self.order.len() == 2 => Some(Layout::Split),
+            _ => None,
+        }
     }
     /// Put the islands that are there into the places of a ready-made layout. Nothing changes if it is this one already.
     pub fn arrange(&mut self, to: Layout) {
@@ -694,6 +700,12 @@ impl Bar {
                 (vec![], row.collect(), [ShowDesktop].into_iter().filter(is).collect())
             }
             Layout::Windows => (vec![Apps], vec![Pill], widgets().chain(status).chain([ShowDesktop]).collect()),
+            // What measures something on one side, the rest on the other, so that neither pushes the pill out of the middle.
+            Layout::Split => {
+                let measures = |i: &Island| i.meter() || *i == Qbit;
+                let right = widgets().filter(|i| !measures(i)).chain(status).chain([ShowDesktop].into_iter().filter(is));
+                (widgets().filter(measures).collect(), vec![Pill, Apps], right.collect())
+            }
         };
     }
     /// The islands of the beginning in their places. What was pinned to the bar stays pinned.
@@ -701,6 +713,9 @@ impl Bar {
         let new = Bar::default();
         (self.left, self.order, self.right) = (new.left, new.order, new.right);
         self.place_tray();
+        if self.split() {
+            self.arrange(Layout::Split);
+        }
         for s in self.screens.values_mut() {
             s.without.clear();
         }
@@ -838,6 +853,42 @@ impl Bar {
     /// are so high that hardly an island would keep its place.
     pub fn floats(&self) -> bool {
         self.floating_panels || self.edge.upright()
+    }
+    /// Whether the apps are a dock at the bottom while all the others are at the top. Only a bar at the top can be split.
+    pub fn split(&self) -> bool {
+        self.dock && self.edge == Edge::Top
+    }
+    /// The edge an island is at.
+    pub fn edge_of(&self, i: Island) -> Edge {
+        if i == Island::Apps && self.split() {
+            Edge::Bottom
+        } else {
+            self.edge
+        }
+    }
+    /// Split the bar, or put it together again. The pill belongs into the middle of the top then, so the islands around it go
+    /// to the ends, unless somebody has arranged them.
+    pub fn split_up(&mut self, on: bool) {
+        if on == self.split() {
+            return;
+        }
+        let was = self.layout();
+        self.dock = on;
+        if on {
+            self.edge = Edge::Top;
+        }
+        match was {
+            Some(Layout::Middle) if on => self.arrange(Layout::Split),
+            Some(Layout::Split) if !on => self.arrange(Layout::Middle),
+            _ => {}
+        }
+    }
+    /// Take the bar to another edge. That is a choice for all of it, so it does not stay split.
+    pub fn go_to(&mut self, edge: Edge) {
+        if edge != self.edge {
+            self.split_up(false);
+            self.edge = edge;
+        }
     }
     /// How far an icon really grows: big ones have less room before they lie on their neighbours.
     pub fn grows(&self) -> f32 {
@@ -1154,6 +1205,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            dock: false,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             left: vec![],
             right: vec![],
@@ -1793,6 +1845,36 @@ mod tests {
         assert_eq!(b.layout(), None);
         b.reset_layout();
         assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Tray, Status, Pill, Apps, Ai][..], &[][..]));
+    }
+    #[test]
+    fn a_split_bar_has_the_apps_at_the_bottom() {
+        use Island::*;
+        let new = Bar::default();
+        let mut b = new.clone();
+        assert_eq!((b.split(), b.edge_of(Apps)), (false, Edge::Bottom));
+        b.split_up(true);
+        assert_eq!((b.edge_of(Pill), b.edge_of(Status), b.edge_of(Apps)), (Edge::Top, Edge::Top, Edge::Bottom));
+        // The pill has the middle of the top for itself.
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[Disk, Memory, Cpu][..], &[Pill, Apps][..], &[Ai, Status][..]));
+        // Starting over leaves it split.
+        b.put(Github, Some(Zone::Middle));
+        b.reset_layout();
+        assert_eq!((b.split(), b.layout()), (true, Some(Layout::Split)));
+        // Where it is already it stays split, elsewhere it is one bar again.
+        b.go_to(Edge::Top);
+        assert!(b.split());
+        b.go_to(Edge::Left);
+        assert_eq!((b.split(), b.dock, b.edge_of(Apps), b.layout()), (false, false, Edge::Left, Some(Layout::Middle)));
+        // Who has arranged the islands keeps that.
+        let mut own = new.clone();
+        own.arrange(Layout::Windows);
+        let was = (own.left.clone(), own.order.clone(), own.right.clone());
+        own.split_up(true);
+        own.split_up(false);
+        assert_eq!((own.left, own.order, own.right, own.dock), (was.0, was.1, was.2, false));
+        // A file can say what does not go together.
+        assert!(!Config::parse("[bar]\nedge = 'left'\ndock = true").bar.split());
+        assert!(Config::parse("[bar]\nedge = 'top'\ndock = true").bar.split());
     }
     #[test]
     fn a_bar_on_some_screens() {

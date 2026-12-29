@@ -288,7 +288,7 @@ impl IDropTarget_Impl for Target_Impl {
 pub fn accept(win: isize) {
     unsafe {
         let helper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok();
-        let t: IDropTarget = Target { win, load: Cell::new(Load::Other), helper, data: Default::default(), said: Default::default() }.into();
+        let t: IDropTarget = Target { win: crate::win::speaks_for(win), load: Cell::new(Load::Other), helper, data: Default::default(), said: Default::default() }.into();
         let _ = RegisterDragDrop(hwnd(win), &t);
     }
 }
