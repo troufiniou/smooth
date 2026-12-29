@@ -22,6 +22,9 @@ What this copy of Smooth has besides 0.7.0.
   move right now. It needs [qui](https://github.com/autobrr/qui): enter its address and an API key under Settings → Weather and
   accounts. Windows keeps the key, not the settings file.
 
+- Alt+Tab can show the windows in depth, live: as a row that turns towards its middle (Cover Flow) or as a stack (Flip 3D). Choose it
+  under Settings → Apps and windows → Alt+Tab → Appearance. The wheel goes through the windows, too, and a click takes the one you see.
+
 ### Better
 
 - The weather panel and the qBittorrent island speak the languages of 0.6.0; the newer ones show those texts in English.

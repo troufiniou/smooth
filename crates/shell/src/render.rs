@@ -9,7 +9,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Contrast};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize, SwitcherLook};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::Town;
@@ -334,6 +334,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "switcher" => {
             st.pointed = st.switch.get(st.selected).copied();
+            What::Switcher
+        }
+        "switcher-flow" | "switcher-stack" => {
+            st.cfg.switcher.look = if name == "switcher-flow" { SwitcherLook::Flow } else { SwitcherLook::Stack };
             What::Switcher
         }
         "windows" => What::Windows("Notes".into()),
@@ -748,7 +752,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         match (name, number) {
             ("pill-volume", Some(v)) => st.sound.volume = v,
             ("pill-timer", Some(v)) => st.timer = Some(Timer { total: 600, ends: Instant::now(), paused: None, focus: false }).map(|t| Timer { ends: t.ends + Duration::from_secs_f32(v), ..t }),
-            ("switcher", Some(v)) => {
+            ("switcher" | "switcher-flow" | "switcher-stack", Some(v)) => {
                 st.selected = v as usize;
                 st.switch.truncate(6);
             }
@@ -888,6 +892,19 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         }
         for (_, r) in &out.thumbs {
             p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
+        }
+        if let Some(mut d) = out.deck.clone() {
+            d.sort();
+            for c in d.cards.iter().filter(|c| c.pose.opacity > 0.0) {
+                let shape = |size: (f32, f32)| c.pose.corners(size, d.middle, d.eye);
+                let whole = shape(d.size);
+                p.contours(&[whole.to_vec()], p.area(), rgb([0x2b3350, 0x35405f, 0x283048][c.window as usize % 3]));
+                // A title bar, so that one sees how it stands.
+                let [a, b, _, _] = whole;
+                let k = 0.08;
+                let down = |from: (f32, f32), to: (f32, f32)| (from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k);
+                p.contours(&[vec![a, b, down(b, whole[2]), down(a, whole[3])]], p.area(), rgb([0x8795bd, 0x6f7da6, 0x9dabd2][c.window as usize % 3]));
+            }
         }
         if let Some((r, h)) = out.body {
             p.clip(r);

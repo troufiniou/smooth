@@ -12,9 +12,10 @@ use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
 use smooth_core::color::Color;
 use smooth_core::config::{Backing, Corner, Edge, Island, StartAt, SwitcherAt, TrayDrop};
+use smooth_core::deck::Deck;
 use smooth_core::layout::Seat;
 use smooth_core::{rect, Rect};
-use smooth_motion::Motion;
+use smooth_motion::{Motion, Spring};
 use smooth_platform::taskbar::{strip_rect, Strip};
 use smooth_platform::util::Monitor;
 use smooth_platform::wins::Landing;
@@ -241,6 +242,8 @@ pub struct Overlay {
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
     thumbs_for: Vec<(isize, Rect)>,
+    /// How a deck of them moves.
+    dealing: Option<Spring>,
     strip: Option<Strip>,
     strip_tries: u8,
     pub bar: Vec<(Island, Surface)>,
@@ -334,6 +337,7 @@ impl Overlay {
             thumbs: Thumbs::new(show),
             thumbs_at: None,
             thumbs_for: vec![],
+            dealing: None,
             strip: None,
             strip_tries: 0,
             bar: vec![],
@@ -947,7 +951,7 @@ impl Overlay {
         self.thumbs.recover();
         self.thumbs_for.clear();
         let list = self.wanted_pictures();
-        if list.is_empty() {
+        if list.is_empty() && self.wanted_deck().is_none() {
             self.thumbs_at = None;
         } else {
             self.thumbs_for = list;
@@ -969,8 +973,19 @@ impl Overlay {
     /// Live pictures of windows belong to the compositor, not to our glass, so they are placed by hand. They
     /// cannot travel with it: they go when it sets out, and come when it is there.
     fn pictures(&mut self, motion: Motion) {
-        let list = self.wanted_pictures();
         let now = Instant::now();
+        self.dealing = motion.follow();
+        if let Some(deck) = self.wanted_deck() {
+            if self.thumbs.any_deck() {
+                // On the way already, and it can turn around anywhere.
+                self.thumbs_at = None;
+                self.thumbs.deal(&deck, 9.0 * self.scale, self.dealing);
+            } else if self.thumbs_at.is_none() {
+                self.thumbs_at = Some(now + motion.content_out() / 2);
+            }
+            return;
+        }
+        let list = self.wanted_pictures();
         let there = self.pop.as_ref().map_or(Duration::ZERO, |s| s.glass.left(now));
         let delay = if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover().max(there) };
         match plan_thumbs(&list, self.thumbs.shows(&list), self.thumbs_at, &self.thumbs_for, now, delay) {
@@ -993,6 +1008,16 @@ impl Overlay {
                 self.thumbs_at = Some(at);
             }
         }
+    }
+    fn wanted_deck(&self) -> Option<Deck> {
+        let s = self.sheet.as_ref()?;
+        let mut deck = s.page.out.deck.as_ref()?.placed(s.rect.x, s.rect.y, self.scale);
+        // Side by side, the pixels of the chosen one are those of the screen.
+        let snap = |v: f32, size: f32| (v - size / 2.0).round() + size / 2.0;
+        deck.size = (deck.size.0.round(), deck.size.1.round());
+        deck.middle = (snap(deck.middle.0, deck.size.0), snap(deck.middle.1, deck.size.1));
+        deck.sort();
+        Some(deck)
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
         let k = self.scale;
@@ -1470,8 +1495,12 @@ impl Overlay {
         if self.thumbs_at.is_some_and(|t| now >= t) {
             self.thumbs_at = None;
             self.thumbs_for.clear();
-            let list = self.wanted_pictures();
-            self.thumbs.show(&list, 9.0 * self.scale);
+            if let Some(deck) = self.wanted_deck() {
+                self.thumbs.deal(&deck, 9.0 * self.scale, self.dealing);
+            } else {
+                let list = self.wanted_pictures();
+                self.thumbs.show(&list, 9.0 * self.scale);
+            }
         }
         soon(self.thumbs_at);
         let panels = &self.panels;
