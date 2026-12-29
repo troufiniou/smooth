@@ -297,7 +297,21 @@ copies Explorer's updated rectangle back, so in-process, elevated, and third-par
 
 Windows asks every shell hook where a window goes when it is minimised (`HSHELL_GETMINRECT`) and waits only a moment for the answer. The
 main thread may be waiting for the next frame then, so the hook has a thread of its own (`win::listener`). It knows where the icons on the bar
-rest and passes everything else on. The animation is still the one of Windows.
+rest and passes everything else on. The animation is the one of Windows, unless `look.minimize` says otherwise.
+
+## Windows that flow into their icon
+
+`core/genie.rs` knows where each strip of the picture is at any moment, `compose/flight.rs` hands that to the compositor as a whole, and
+`shell/travel.rs` decides when. No code runs in the other program, so everything hangs on the order of things:
+
+- *Away.* `HSHELL_GETMINRECT` comes before the window goes, and Windows waits for the answer. In that time the window is told to move without the
+  animation of Windows (`DWMWA_TRANSITIONS_FORCEDISABLED`) and our picture is laid over it. It rests there for 48 ms, while the window vanishes
+  below. Windows may also ask when a window is maximised, so after 20 ms we look whether it is minimised, and stop if not.
+- *Back.* Nobody can hide a window of another program without a trace that would outlive a crash. So the picture comes out first, and the window is
+  restored below it at the end. That only works for what we bring back ourselves (`travel::activate`); a program that restores its own window,
+  and one whose place we have not seen, get the animation of Windows.
+- Whatever fails on the way leaves the movement to Windows. If the program dies in between, one window moves without animations until it is opened anew.
+- Closing stays with Windows: when we hear of it the picture is gone, and before that nobody knows whether the program will ask about saving.
 
 ## The profiles of a browser
 

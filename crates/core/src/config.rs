@@ -142,6 +142,10 @@ choice!(
     /// Whether things move: as Windows is told to, in any case, or not at all.
     Animations { Windows, On, Off }
 );
+choice!(
+    /// How a window gets to its icon on the bar and back: as Windows does it, like a genie into its bottle, or getting smaller.
+    Minimize { Windows, Genie, Shrink }
+);
 choice!(MotionStyle { Springy, Calm });
 choice!(
     /// Whether to go easy on the battery: while Windows does, in any case, or never.
@@ -465,6 +469,8 @@ pub struct Look {
     pub accent: String,
     pub font: String,
     pub animations: Animations,
+    /// How windows go to their icon on the bar, and come back.
+    pub minimize: Minimize,
     pub style: MotionStyle,
     pub speed: MotionSpeed,
     pub marquee: bool,
@@ -1141,6 +1147,7 @@ impl Default for Look {
             accent: String::new(),
             font: String::new(),
             animations: Animations::Windows,
+            minimize: Minimize::Windows,
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             saving: Saving::Windows,

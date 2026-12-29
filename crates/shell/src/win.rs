@@ -1,9 +1,10 @@
 //! Windows and their messages. A window procedure only writes down what happened; the program
 //! reads it later, so nothing is ever called back in the middle of something else.
+use crate::travel;
 use smooth_platform::util::{hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Mutex;
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -418,9 +419,16 @@ fn home() -> HSTRING {
 }
 /// Where windows go when they are minimised: each one, and the place of its icon in pixels of the desktop.
 static ICONS: Mutex<Vec<(isize, [i16; 4])>> = Mutex::new(vec![]);
-/// Let Windows aim its own animation at the icons on the bar.
-pub fn aim(at: Vec<(isize, [i16; 4])>) {
+/// Beside the taskbar of Windows it is that one's business to say where windows go.
+static OURS: AtomicBool = AtomicBool::new(false);
+/// Let Windows aim its own animation at the icons on the bar, if it is `ours`.
+pub fn aim(at: Vec<(isize, [i16; 4])>, ours: bool) {
     *ICONS.lock().unwrap_or_else(|e| e.into_inner()) = at;
+    OURS.store(ours, Ordering::Relaxed);
+}
+/// Where the icon of a window is.
+pub fn icon(h: isize) -> Option<[i16; 4]> {
+    ICONS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|i| i.0 == h).map(|i| i.1)
 }
 /// What Windows hands over when it asks. The numbers are short ones, whatever the documentation of `SHELLHOOKINFO` says: a
 /// `RECT` would write over what lies behind it.
@@ -430,9 +438,7 @@ struct MinRect {
     rect: [i16; 4],
 }
 fn answer(q: &mut MinRect) -> bool {
-    let all = ICONS.lock().unwrap_or_else(|e| e.into_inner());
-    let icon = all.iter().find(|i| i.0 == q.window);
-    icon.map(|i| q.rect = i.1).is_some()
+    icon(q.window).filter(|_| OURS.load(Ordering::Relaxed)).map(|i| q.rect = i).is_some()
 }
 
 /// The window that `listener` posts to.
@@ -442,6 +448,10 @@ static HEARS: AtomicIsize = AtomicIsize::new(0);
 unsafe extern "system" fn listener(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if m == WM_CLOSE {
+            return LRESULT(0);
+        }
+        if matches!(m, travel::READY | travel::BACK | WM_TIMER) {
+            travel::heard(m, w.0);
             return LRESULT(0);
         }
         if m != IDS.get()[0] || m == 0 {
@@ -458,7 +468,14 @@ unsafe extern "system" fn listener(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         GetCurrentThreadStackLimits(&mut low, &mut high);
         let (q, here) = (l.0 as *mut MinRect, std::ptr::addr_of!(l) as usize);
         let ours = q.is_aligned() && q.addr() > here.max(low) && q.addr() <= high - size_of::<MinRect>();
-        LRESULT((ours && answer(&mut *q)) as isize)
+        if !ours {
+            return LRESULT(0);
+        }
+        let window = (*q).window;
+        if let Some(i) = icon(window) {
+            travel::leaves(window, i);
+        }
+        LRESULT(answer(&mut *q) as isize)
     }
 }
 /// Hear about windows on a thread of its own. Says whether that works.
@@ -476,6 +493,7 @@ fn listen(host: isize) -> bool {
         // See `host`.
         let _ = ChangeWindowMessageFilterEx(h, ids[0], MSGFLT_ALLOW, None);
         if RegisterShellHookWindow(h).as_bool() && ready.send(()).is_ok() {
+            travel::begin(id(h));
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
                 DispatchMessageW(&msg);
@@ -524,16 +542,24 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
         SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
         for h in [show, input] {
-            // They cover the whole screen, but are not a program in full screen. Without this mark Windows takes them for one,
-            // turns on "do not disturb" by itself, and notifications arrive without a sound.
-            let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
+            stay_out(h);
             let on = BOOL(1);
             use windows::Win32::Graphics::Dwm::*;
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
-            // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
-            let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
         }
         Ok((id(show), id(input)))
+    }
+}
+/// For windows of ours that may cover a whole screen.
+pub fn stay_out(h: HWND) {
+    unsafe {
+        // They are not a program in full screen. Without this mark Windows takes them for one, turns on "do not disturb" by
+        // itself, and notifications arrive without a sound.
+        let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
+        let on = BOOL(1);
+        use windows::Win32::Graphics::Dwm::*;
+        // They do not show up in Win+Tab, and "show desktop" leaves them alone.
+        let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
     }
 }
 fn takes_front(h: HWND) -> bool {
@@ -755,12 +781,15 @@ mod tests {
     #[test]
     fn a_window_goes_to_its_icon() {
         let icon = [-640, 50, -610, 80];
-        aim(vec![(10, icon)]);
+        aim(vec![(10, icon)], true);
         let ask = |window| {
             let mut q = MinRect { window, rect: [1, 2, 3, 4] };
             (answer(&mut q), q.rect)
         };
         assert_eq!((ask(10), ask(20)), ((true, icon), (false, [1, 2, 3, 4])));
+        aim(vec![(10, icon)], false);
+        assert_eq!(ask(10), (false, [1, 2, 3, 4]), "beside the taskbar of Windows");
+        aim(vec![(10, icon)], true);
         // What is not sent by Windows is not touched, wherever it points to.
         IDS.set([0xc123, 0, 0]);
         let mut q = MinRect { window: 10, rect: [0; 4] };
@@ -769,7 +798,7 @@ mod tests {
             assert_eq!((done.0, q.rect), (0, [0; 4]));
         }
         IDS.set([0; 3]);
-        aim(vec![]);
+        aim(vec![], false);
     }
     #[test]
     fn utf16_cursor_handles_cjk_and_surrogates() {

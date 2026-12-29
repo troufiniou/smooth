@@ -15,7 +15,8 @@ use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::blink::{Blinks, REST};
 use smooth_core::color::Color;
 use smooth_core::config::{
-    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
+    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, Minimize, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme,
+    Tile,
 };
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
@@ -1277,7 +1278,10 @@ impl App {
                 self.look_at_keyboard();
                 self.after(Tick::Display, 400);
             }
-            Ev::Display => self.after(Tick::Display, 400),
+            Ev::Display => {
+                crate::travel::forget();
+                self.after(Tick::Display, 400)
+            }
             Ev::Plugged => self.after(Tick::Drives, 500),
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
@@ -1507,13 +1511,14 @@ impl App {
     }
     /// Tell Windows where the icons of the windows are, so that they go there when they are minimised.
     fn aim(&self) {
-        let ours = self.st.cfg.general.replace_taskbar && !self.run.trial && self.visible && !self.game;
+        let there = self.visible && !self.game;
+        let ours = there && self.st.cfg.general.replace_taskbar && !self.run.trial;
         let at = |w: &wins::Win| {
             let monitor = if self.st.cfg.bar.all_screens { w.monitor } else { self.st.main };
             let icon = self.screens.iter().find(|s| s.m.id == monitor)?.icon(self.st.owner.get(&w.hwnd)?)?;
             Some((w.hwnd, icon))
         };
-        win::aim(self.st.wins.iter().filter(|_| ours).filter_map(at).collect());
+        win::aim(self.st.wins.iter().filter(|_| there).filter_map(at).collect(), ours);
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
@@ -2084,6 +2089,16 @@ impl App {
             },
             reduced: !self.st.moves(),
         };
+        let how = if self.st.moves() && !self.st.saving() && !self.run.hands_off { cfg.look.minimize } else { Minimize::Windows };
+        let time = match (cfg.look.speed, how) {
+            (MotionSpeed::Relaxed, Minimize::Genie) => 580,
+            (MotionSpeed::Normal, Minimize::Genie) => 440,
+            (MotionSpeed::Snappy, Minimize::Genie) => 320,
+            (MotionSpeed::Relaxed, _) => 360,
+            (MotionSpeed::Normal, _) => 260,
+            (MotionSpeed::Snappy, _) => 190,
+        };
+        crate::travel::choose(how, Duration::from_millis(time));
         let round = cfg.bar.round_icons;
         self.st.colour(dark, accent);
         let dark = self.st.pal.dark;

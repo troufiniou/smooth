@@ -684,6 +684,28 @@ fn seen(w: HWND) -> Option<RECT> {
     }
     Some(q)
 }
+/// Where a window is on the screen: without its invisible edges, and with them.
+pub fn outline(h: isize) -> Option<(Rect, Rect)> {
+    let of = |r: RECT| rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32);
+    let mut whole = RECT::default();
+    unsafe { GetWindowRect(hwnd(h), &mut whole) }.ok()?;
+    let there = unsafe { IsWindowVisible(hwnd(h)).as_bool() } && !cloaked(hwnd(h));
+    seen(hwnd(h)).filter(|_| there).map(|r| (of(r), of(whole)))
+}
+/// Minimised in the strict sense, not merely out of sight as in `minimized`.
+pub fn iconic(h: isize) -> bool {
+    unsafe { IsIconic(hwnd(h)).as_bool() }
+}
+/// Windows keeps what is minimised far outside of every screen, but calls it minimised a little before it is there.
+pub fn on_screen(h: isize) -> bool {
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(hwnd(h), &mut r).is_ok() && !MonitorFromRect(&r, MONITOR_DEFAULTTONULL).is_invalid() }
+}
+/// Let a window appear and vanish at once, without the movement of Windows, or as usual again. Says whether Windows allows it.
+pub fn still(h: isize, on: bool) -> bool {
+    let on = BOOL::from(on);
+    unsafe { DwmSetWindowAttribute(hwnd(h), DWMWA_TRANSITIONS_FORCEDISABLED, &on as *const _ as _, 4).is_ok() }
+}
 fn covers(r: RECT, q: RECT) -> bool {
     r.left <= q.left && r.top <= q.top && r.right >= q.right && r.bottom >= q.bottom
 }

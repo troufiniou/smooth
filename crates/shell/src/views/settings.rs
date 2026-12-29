@@ -358,6 +358,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "look.accent",
             "look.font",
             "look.animations",
+            "look.minimize",
             "look.style",
             "look.speed",
             "look.marquee",
@@ -618,6 +619,11 @@ fn look(l: &mut List) {
     }
     l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
     l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
+    l.pick(
+        tr("Minimizing windows"),
+        tr("Into their icon on the bar and back"),
+        picks!(cfg.look.minimize, look.minimize; tr("Like Windows") => Minimize::Windows, tr("Genie") => Minimize::Genie, tr("Shrink") => Minimize::Shrink),
+    );
     l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
 }
 

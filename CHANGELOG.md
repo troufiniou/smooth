@@ -22,6 +22,10 @@ What this copy of Smooth has besides 0.7.0.
   move right now. It needs [qui](https://github.com/autobrr/qui): enter its address and an API key under Settings → Weather and
   accounts. Windows keeps the key, not the settings file.
 
+- Windows can flow into their icon on the bar and back out of it, like a genie into its bottle, or simply shrink. Choose it under
+  Settings → Appearance → "Minimizing windows"; it is off at first. Programs that run as administrator, and windows that were
+  minimized before Smooth started, keep the movement of Windows, and so does closing a window.
+
 ### Better
 
 - The weather panel and the qBittorrent island speak the languages of 0.6.0; the newer ones show those texts in English.
