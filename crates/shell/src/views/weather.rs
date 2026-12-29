@@ -126,7 +126,7 @@ pub fn body(ui: &mut Ui) {
 
 // Words and numbers.
 
-fn sky_name(s: Sky) -> &'static str {
+pub fn sky_name(s: Sky) -> &'static str {
     match s {
         Sky::Clear => tr("Clear"),
         Sky::Partly => tr("Partly cloudy"),
