@@ -11,7 +11,7 @@ use std::sync::mpsc::{channel, SendError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-/// Files that were there but could be neither read nor moved out of the way.
+/// Files whose original contents could not yet be kept aside.
 static UNREAD: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);
 
 /// Turns what is in a file into what is written there, or back.
@@ -50,14 +50,23 @@ fn read_with(path: &Path, open: Open) -> Option<String> {
         }
     }
     // Whoever holds it from being read mostly holds it from being moved as well. Then that is left for the next save.
-    if keep_bad(path, false).is_err() {
-        UNREAD.lock().unwrap().push(path.into());
-    }
+    let _ = keep_bad(path, false);
     None
 }
 
 /// Puts a file aside as `.bad`, with the time of now: it would keep its old one, and how long ago this happened matters.
 fn keep_bad(path: &Path, copy: bool) -> std::io::Result<()> {
+    let mut unread = UNREAD.lock().unwrap();
+    let kept = keep_bad_now(path, copy);
+    if kept.is_ok() {
+        unread.retain(|p| p != path);
+    } else if !unread.iter().any(|p| p == path) {
+        // A readable file can also have a blocked backup. Do not lose it on the next save.
+        unread.push(path.into());
+    }
+    kept
+}
+fn keep_bad_now(path: &Path, copy: bool) -> std::io::Result<()> {
     let bad = path.with_extension("bad");
     if copy {
         std::fs::copy(path, &bad)?;
@@ -131,7 +140,7 @@ fn write_beside(path: &Path, tmp: &Path, bytes: &[u8]) -> std::io::Result<()> {
     drop(f);
     let mut unread = UNREAD.lock().unwrap();
     if unread.iter().any(|p| p == path) {
-        match keep_bad(path, false) {
+        match keep_bad_now(path, false) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
             _ => unread.retain(|p| p != path),
         }
@@ -531,6 +540,47 @@ mod tests {
         assert_eq!(std::fs::read(&bad).unwrap(), bytes);
         std::fs::remove_file(p).unwrap();
         std::fs::remove_file(bad).unwrap();
+    }
+    fn blocked_backup(name: &str, bytes: &[u8], recovered: &[String]) {
+        let dir = std::env::temp_dir().join(format!("smooth-blocked-backup-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("todos.json");
+        let bad = p.with_extension("bad");
+        // The original is readable and writable, but the backup cannot be created.
+        std::fs::create_dir(&bad).unwrap();
+        std::fs::write(&p, bytes).unwrap();
+        assert_eq!(load::<Vec<String>>(&p), recovered);
+        let result = save(&p, &vec!["new"]);
+        let after = std::fs::read(&p).unwrap();
+        std::fs::remove_dir(&bad).unwrap();
+        if result.is_err() {
+            save(&p, &vec!["new"]).unwrap();
+            assert_eq!(std::fs::read(&bad).unwrap(), bytes, "the deferred backup keeps the original");
+            assert_eq!(load::<Vec<String>>(&p), ["new"]);
+            save(&p, &vec!["newer"]).unwrap();
+            assert_eq!(std::fs::read(&bad).unwrap(), bytes, "only the damaged original is kept");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(result.is_err(), "do not replace a damaged file until its backup succeeds");
+        assert_eq!(after, bytes, "the original survives the failed save");
+    }
+    #[test]
+    fn a_blocked_backup_preserves_invalid_json() {
+        blocked_backup("invalid", b"{oops", &[]);
+    }
+    #[test]
+    fn a_blocked_backup_preserves_partially_recovered_json() {
+        blocked_backup("partial", br#"["keep",7]"#, &["keep".into()]);
+    }
+    #[test]
+    fn a_blocked_backup_preserves_lossy_utf8() {
+        blocked_backup("utf8", b"[\"\xff\"]", &["\u{fffd}".into()]);
+    }
+    #[test]
+    fn a_blocked_backup_preserves_lossy_utf16() {
+        let mut bytes = utf16(&"[\"keep\"]".encode_utf16().collect::<Vec<_>>());
+        bytes.push(0xff);
+        blocked_backup("utf16", &bytes, &["keep".into()]);
     }
     #[test]
     fn screen_time() {
