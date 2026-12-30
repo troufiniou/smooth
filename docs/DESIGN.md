@@ -27,13 +27,13 @@ shell    state, views, input, and the loop that ties them together
 
 ## One screen
 
-Each monitor has a pair of windows:
+Each monitor has a pair of windows, or two if the bar is split:
 
 - the **showing** window has no redirection bitmap, holds the tree of visuals and lets every click through. It is as deep as the bar, and
   covers the screen only while something is open or moving, so that programs that let you pick a window find yours;
 - the **input** window is invisible and has a region cut to the islands and panels, so clicks elsewhere reach whatever is below.
 
-One pair per screen, however many islands there are, is what makes a pill able to grow into a panel without its window changing size on the
+One pair, however many islands there are, is what makes a pill able to grow into a panel without its window changing size on the
 way: it has the whole screen before the first frame and until the last. With *Floating panels* enabled, the same pair draws the panel
 separately and leaves the islands in place.
 Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
@@ -42,6 +42,12 @@ Above the painted content come live window pictures from the window manager (`co
 Alt+Tab can turn them in depth (`shapes/deck.rs` says where the cards stand). Each is a visual with a matrix of its own, and the way from one
 place to the next is worked out once from the springs and handed over as curves (`compose/cards.rs`), so nothing of ours runs meanwhile. Where
 Windows does not give out pictures that can be turned, only the chosen window is shown, and flat.
+
+The bar can be split (`Bar::split`): the apps are a dock at the bottom then, and all the others are at the top. `Bar::edge_of` says where an island is,
+and `layout::edge_at` at which edge something opens. Each edge has a pair of windows of its own (`Board` in `overlay.rs`), because one for both would be as
+large as the screen: programs that let you pick a window would only find ours, and others would take it for one in full screen. The dock only ever shows the
+apps. Everything that opens is in the pair at the top, which lies above it, and the input window of the dock passes on what happens to it
+(`win::stand_in`), so the rest of the program knows one window per screen.
 
 What differs between screens is in `bar.screens`, by the path of the device (`util::monitor_names`), because the names and numbers of Windows
 change with a restart. Only the difference is kept, so whatever is set for all of them still reaches every screen. A screen

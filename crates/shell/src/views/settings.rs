@@ -366,6 +366,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Bar => &[
             "bar.edge",
+            "bar.dock",
             "bar.all_screens",
             "bar.screens",
             "bar.apps_on",
@@ -672,7 +673,9 @@ fn bar(l: &mut List) {
         return;
     }
     l.section(tr("Position"));
-    l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
+    let edges = [(tr("Bottom"), Edge::Bottom), (tr("Top"), Edge::Top), (tr("Left"), Edge::Left), (tr("Right"), Edge::Right)];
+    l.pick(tr("Place on the screen"), "", &edges.map(|(name, to)| (name, cfg.bar.edge == to, Rc::new(move |c: &mut Config| c.bar.go_to(to)) as Change)));
+    l.toggle(tr("Apps in a dock at the bottom"), tr("The pill and the other islands stay at the top"), cfg.bar.split(), |c| c.bar.split_up(!c.bar.split()));
     l.amount(tr("Distance from the edge"), &format!("{} px", cfg.bar.distance as u32), cfg.bar.distance / Bar::DISTANCE_MAX, Slide::Distance);
     l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
     if cfg.bar.all_screens {
@@ -757,6 +760,8 @@ fn islands(l: &mut List) {
             .collect();
         match i {
             Island::Tray if !cfg.bar.has_tray() => {}
+            // The dock is always in the middle.
+            Island::Apps if cfg.bar.split() => {}
             _ => {
                 let sub = l.room(i);
                 l.pick(island_name(i), sub, &places)

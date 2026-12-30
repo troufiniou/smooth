@@ -144,6 +144,8 @@ thread_local! {
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
+    /// Windows that pass on what happens to them, and to which one.
+    static STAND_INS: RefCell<Vec<(isize, isize)>> = const { RefCell::new(vec![]) };
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
     /// Tells us about the keyboard on the screen while we want it there.
     static PANE: RefCell<Option<(IFrameworkInputPane, u32)>> = const { RefCell::new(None) };
@@ -206,7 +208,7 @@ fn call_message() -> u32 {
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
-        let me = id(h);
+        let (this, me) = (id(h), speaks_for(id(h)));
         let (x, y) = ((l.0 & 0xffff) as i16 as i32, (l.0 >> 16 & 0xffff) as i16 as i32);
         let screen = |x: i32, y: i32| {
             let mut p = POINT { x, y };
@@ -217,7 +219,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         match m {
             WM_MOUSEMOVE => {
                 let_click_take_front(h);
-                if WATCHED.replace(me) != me {
+                if WATCHED.replace(this) != this {
                     let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
                     let _ = TrackMouseEvent(&mut t);
                 }
@@ -226,8 +228,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             // WM_MOUSELEAVE
             0x02A3 => {
-                WATCHED.set(0);
-                push(Ev::Leave(me));
+                // The pointer may only have gone to the other window that speaks for the same one.
+                let on = WATCHED.get();
+                if on == this || speaks_for(on) != me {
+                    WATCHED.set(0);
+                    push(Ev::Leave(me));
+                }
             }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let (sx, sy) = screen(x, y);
@@ -589,7 +595,16 @@ pub fn below(h: isize, other: isize) {
         let _ = to(hwnd(other));
     }
 }
+/// What happens to `h` is told as if it had happened to `other`.
+pub fn stand_in(h: isize, other: isize) {
+    STAND_INS.with_borrow_mut(|s| s.push((h, other)));
+}
+/// The window that is meant when something happens to this one.
+pub fn speaks_for(h: isize) -> isize {
+    STAND_INS.with_borrow(|s| s.iter().find(|x| x.0 == h).map_or(h, |x| x.1))
+}
 pub fn destroy(h: isize) {
+    STAND_INS.with_borrow_mut(|s| s.retain(|x| x.0 != h));
     unsafe {
         let _ = DestroyWindow(hwnd(h));
     }
@@ -608,7 +623,9 @@ pub fn capture(h: Option<isize>) {
     unsafe {
         match h {
             Some(h) => {
-                SetCapture(hwnd(h));
+                // The one that was pressed, if it speaks for `h`: the pointer would leave it otherwise.
+                let on = WATCHED.get();
+                SetCapture(hwnd(if speaks_for(on) == h { on } else { h }));
             }
             None => {
                 let _ = ReleaseCapture();
