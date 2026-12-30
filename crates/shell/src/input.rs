@@ -379,7 +379,7 @@ impl App {
         let Some((win, to)) = self.shown.cargo.take().and_then(|c| Some((c.win, c.to?))) else { return };
         if wins::move_to(win, &to) {
             if !self.run.hands_off {
-                wins::front(win);
+                self.check_activation(wins::front(win));
             }
             self.after(Tick::Windows, 200);
         } else {
@@ -595,9 +595,10 @@ impl App {
                     }
                 }
                 Some(Reach::Window(w)) => {
-                    self.close(false);
-                    if !self.run.hands_off {
-                        wins::activate(w);
+                    if self.run.hands_off {
+                        self.close(false);
+                    } else {
+                        self.pick_window(w);
                     }
                 }
                 None => {}
@@ -667,7 +668,7 @@ impl App {
             }
         }
         if beside(self.panel(), hit) {
-            self.end_switch(true);
+            self.cancel_switch();
             win::capture(Some(h));
             self.grab = Grab::Beside;
             return;
@@ -1244,9 +1245,8 @@ impl App {
         // An app that is not in use comes forward with the window used last.
         let to = smooth_core::tasks::beside(&row, now, steps > 0).unwrap_or(all[0]);
         if to != now {
-            self.close(false);
             self.flipped = Some((to, Instant::now()));
-            wins::activate(to);
+            self.pick_window(to);
         }
     }
     /// Where a slider stands, if the wheel may turn it.
@@ -1896,10 +1896,10 @@ impl App {
             Key::Native(k, shift) => self.native(VIRTUAL_KEY(k), shift),
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
             Key::SwitchDone => {
-                let to = self.st.switch.get(self.st.selected).copied();
-                self.end_switch(to.is_none());
-                if let Some(h) = to {
-                    wins::activate(h);
+                if let Some(&h) = self.st.switch.get(self.st.selected) {
+                    self.pick_window(h);
+                } else {
+                    self.cancel_switch();
                 }
             }
         }
@@ -1969,9 +1969,19 @@ impl App {
             self.open(What::Switcher, Some(self.switch_on), None);
         }
     }
-    fn end_switch(&mut self, back: bool) {
+    /// Give the chosen window the keyboard before a focused panel can hide and return it
+    /// to the previous app. A quick Alt+Tab has no switcher panel to close.
+    pub fn pick_window(&mut self, h: isize) {
+        self.activate(h);
+        if !self.switch_all.is_empty() && self.panel() != Some(&What::Switcher) {
+            self.clear_switch();
+        } else {
+            self.close(false);
+        }
+    }
+    fn cancel_switch(&mut self) {
         if self.panel() == Some(&What::Switcher) {
-            self.close(back);
+            self.close(true);
         } else {
             self.clear_switch();
         }
@@ -2004,13 +2014,13 @@ impl App {
         self.st.selected = smooth_core::tasks::leave(&mut self.st.switch, self.st.selected, h);
         self.dirty |= topic::VIEW;
         if self.switch_all.is_empty() {
-            self.end_switch(true);
+            self.cancel_switch();
         }
     }
     fn switch_key(&mut self, k: VIRTUAL_KEY) {
         let filter = !self.st.draft(Field::Filter).is_empty();
         match self.ahead(k) {
-            VK_ESCAPE => return self.end_switch(true),
+            VK_ESCAPE => return self.cancel_switch(),
             VK_LEFT => return self.choose(-1),
             VK_RIGHT => return self.choose(1),
             VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),

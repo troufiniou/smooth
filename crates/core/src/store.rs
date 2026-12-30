@@ -1,8 +1,9 @@
 //! Things the user keeps: to-dos, own events, screen time. Plain JSON files, written atomically.
 use crate::date::Date;
+use crate::search::plain;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -10,7 +11,7 @@ use std::sync::mpsc::{channel, SendError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-/// Files that were there but could be neither read nor moved out of the way.
+/// Files whose original contents could not yet be kept aside.
 static UNREAD: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);
 
 /// Turns what is in a file into what is written there, or back.
@@ -49,14 +50,23 @@ fn read_with(path: &Path, open: Open) -> Option<String> {
         }
     }
     // Whoever holds it from being read mostly holds it from being moved as well. Then that is left for the next save.
-    if keep_bad(path, false).is_err() {
-        UNREAD.lock().unwrap().push(path.into());
-    }
+    let _ = keep_bad(path, false);
     None
 }
 
 /// Puts a file aside as `.bad`, with the time of now: it would keep its old one, and how long ago this happened matters.
 fn keep_bad(path: &Path, copy: bool) -> std::io::Result<()> {
+    let mut unread = UNREAD.lock().unwrap();
+    let kept = keep_bad_now(path, copy);
+    if kept.is_ok() {
+        unread.retain(|p| p != path);
+    } else if !unread.iter().any(|p| p == path) {
+        // A readable file can also have a blocked backup. Do not lose it on the next save.
+        unread.push(path.into());
+    }
+    kept
+}
+fn keep_bad_now(path: &Path, copy: bool) -> std::io::Result<()> {
     let bad = path.with_extension("bad");
     if copy {
         std::fs::copy(path, &bad)?;
@@ -130,7 +140,7 @@ fn write_beside(path: &Path, tmp: &Path, bytes: &[u8]) -> std::io::Result<()> {
     drop(f);
     let mut unread = UNREAD.lock().unwrap();
     if unread.iter().any(|p| p == path) {
-        match keep_bad(path, false) {
+        match keep_bad_now(path, false) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
             _ => unread.retain(|p| p != path),
         }
@@ -277,6 +287,49 @@ impl ScreenTime {
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         v.truncate(n);
         v
+    }
+    /// The last two weeks together.
+    pub fn used(&self, today: Date) -> Used {
+        let mut apps: HashMap<&str, i64> = HashMap::new();
+        for (id, secs) in self.days.range(today.add(-13).key()..).flat_map(|d| d.1) {
+            *apps.entry(id).or_default() += secs;
+        }
+        let mut out = HashMap::new();
+        for (id, secs) in apps {
+            for n in names(id) {
+                *out.entry(n).or_default() += secs;
+            }
+        }
+        Used(out)
+    }
+}
+
+/// What an app may be called in a list of apps. A program that is in none goes by its path, and there the names of its file and
+/// its folders count too: a launcher starts its games from there, and nothing else tells which app they are.
+fn names(id: &str) -> Vec<String> {
+    let mut v = vec![id.to_string()];
+    if id.contains(":\\") {
+        let path = plain(id);
+        // Games are below the folder of Steam, but they are not Steam.
+        let own = path.rsplit("\\steamapps\\").next().unwrap_or_default();
+        v.extend(own.split('\\').map(|n| n.trim_end_matches(".exe").to_string()).filter(|n| !n.is_empty()));
+        v.sort();
+        v.dedup();
+    }
+    v
+}
+
+/// Seconds in front, by the names of the apps.
+pub struct Used(HashMap<String, i64>);
+
+impl Used {
+    /// How much higher an app belongs in the results of the search. It decides among names that match equally well, and is less
+    /// than even half of what `Habits` give. Twice the time is one step up, or else one evening with a game would count for more
+    /// than a tool that is needed every day. `place` is the folder of the app, if it is known.
+    pub fn lift(&self, id: &str, name: &str, place: &str) -> i32 {
+        let folder = place.rsplit('\\').next().unwrap_or_default();
+        let secs = [id, &plain(name), &plain(folder)].into_iter().filter_map(|n| self.0.get(n)).max().copied().unwrap_or(0);
+        ((secs as f32 / 60.0 + 1.0).log2() * 5.0).min(55.0) as i32
     }
 }
 
@@ -488,6 +541,47 @@ mod tests {
         std::fs::remove_file(p).unwrap();
         std::fs::remove_file(bad).unwrap();
     }
+    fn blocked_backup(name: &str, bytes: &[u8], recovered: &[String]) {
+        let dir = std::env::temp_dir().join(format!("smooth-blocked-backup-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("todos.json");
+        let bad = p.with_extension("bad");
+        // The original is readable and writable, but the backup cannot be created.
+        std::fs::create_dir(&bad).unwrap();
+        std::fs::write(&p, bytes).unwrap();
+        assert_eq!(load::<Vec<String>>(&p), recovered);
+        let result = save(&p, &vec!["new"]);
+        let after = std::fs::read(&p).unwrap();
+        std::fs::remove_dir(&bad).unwrap();
+        if result.is_err() {
+            save(&p, &vec!["new"]).unwrap();
+            assert_eq!(std::fs::read(&bad).unwrap(), bytes, "the deferred backup keeps the original");
+            assert_eq!(load::<Vec<String>>(&p), ["new"]);
+            save(&p, &vec!["newer"]).unwrap();
+            assert_eq!(std::fs::read(&bad).unwrap(), bytes, "only the damaged original is kept");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(result.is_err(), "do not replace a damaged file until its backup succeeds");
+        assert_eq!(after, bytes, "the original survives the failed save");
+    }
+    #[test]
+    fn a_blocked_backup_preserves_invalid_json() {
+        blocked_backup("invalid", b"{oops", &[]);
+    }
+    #[test]
+    fn a_blocked_backup_preserves_partially_recovered_json() {
+        blocked_backup("partial", br#"["keep",7]"#, &["keep".into()]);
+    }
+    #[test]
+    fn a_blocked_backup_preserves_lossy_utf8() {
+        blocked_backup("utf8", b"[\"\xff\"]", &["\u{fffd}".into()]);
+    }
+    #[test]
+    fn a_blocked_backup_preserves_lossy_utf16() {
+        let mut bytes = utf16(&"[\"keep\"]".encode_utf16().collect::<Vec<_>>());
+        bytes.push(0xff);
+        blocked_backup("utf16", &bytes, &["keep".into()]);
+    }
     #[test]
     fn screen_time() {
         let mut s = ScreenTime::default();
@@ -498,5 +592,33 @@ mod tests {
         s.add(d, "Edge", 60);
         assert_eq!((s.total(d), s.top(d, 1)), (210, vec![("Edge".into(), 120)]));
         assert_eq!(s.days.len(), 1);
+    }
+    #[test]
+    fn what_is_used_more_goes_higher() {
+        let mut s = ScreenTime::default();
+        let d = Date::new(2026, 12, 24);
+        let lift = |s: &ScreenTime, id: &str| s.used(d).lift(id, "", "");
+        s.add(d.add(-14), "Edge", 9999);
+        assert_eq!(lift(&s, "Edge"), 0, "long ago");
+        s.add(d.add(-13), "Edge", 1800);
+        s.add(d, "Edge", 1800);
+        s.add(d, "Notepad", 60);
+        s.add(d, "Game", 14 * 86400);
+        assert_eq!(["Paint", "Notepad", "Edge", "Game"].map(|id| lift(&s, id)), [0, 5, 29, 55]);
+        let mut chosen = crate::habits::Habits::default();
+        chosen.learn("paint", "Paint", 1);
+        assert!(lift(&s, "Game") < chosen.lifts("pa")["Paint"]);
+    }
+    #[test]
+    fn a_game_is_known_by_its_file_or_its_folder() {
+        let mut s = ScreenTime::default();
+        let d = Date::new(2026, 12, 24);
+        s.add(d, r"D:\Games\Zombie Racers\Game\Zombie Racers.exe", 1800);
+        s.add(d, r"D:\Games\Zombie Racers\Launcher.exe", 1800);
+        s.add(d, r"C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\game\bin\win64\dota2.EXE", 3600);
+        let used = s.used(d);
+        assert_eq!(used.lift("racers", "Zombie Racers", ""), 29, "both of its programs");
+        assert_eq!(used.lift("steam://rungameid/570", "Dota 2", r"C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta"), 29);
+        assert_eq!((used.lift("steam", "Steam", ""), used.lift("other", "Dota", r"D:\Dota")), (0, 0), "its games are not Steam");
     }
 }

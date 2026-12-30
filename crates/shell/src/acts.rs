@@ -294,10 +294,7 @@ impl App {
                 }
                 self.later(Tick::Stats, 200);
             }
-            Act::Window(h) => {
-                self.close(false);
-                wins::activate(h);
-            }
+            Act::Window(h) => self.pick_window(h),
             Act::ShowDesktop => self.show_desktop(),
             Act::Desktop(n) if n == self.st.desks.shown => self.at_desks(desks::task_view),
             Act::Desktop(n) => self.next_desk(n as isize - self.st.desks.shown as isize),
@@ -449,7 +446,7 @@ impl App {
                 match note {
                     _ if home => self.open(What::Home, Some(at.monitor), None),
                     Some(notify::Note { click: Some(Click::Open(l)), .. }) => self.act(Act::Url(l), at),
-                    Some(notify::Note { click: Some(Click::Tell(words)), aumid, app, .. }) if !aumid.is_empty() => self.hand_over(aumid, &app, words),
+                    Some(notify::Note { click: Some(c @ Click::Tell(_)), aumid, app, .. }) if !aumid.is_empty() => self.hand_over(aumid, &app, c),
                     Some(n) if n.tray.as_ref().is_some_and(tray::balloon_clicked) => {
                         // Not every program listens. Then its window has to do.
                         let front = wins::foreground();
@@ -459,6 +456,7 @@ impl App {
                             self.later(Tick::Answer, 1000);
                         }
                     }
+                    Some(notify::Note { click: Some(c), aumid, app, .. }) if !aumid.is_empty() => self.hand_over(aumid, &app, c),
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
@@ -851,20 +849,18 @@ impl App {
                 wins::minimize(w[i]);
             }
             Some(_) => {
-                self.close(false);
-                self.poke(id, Poke::Hop(STEP));
                 // The one at the very back comes next, so clicking again goes through all of them.
-                wins::activate(*w.last().unwrap());
+                self.pick_window(*w.last().unwrap());
+                self.poke(id, Poke::Hop(STEP));
             }
             None => {
-                self.close(false);
+                self.pick_window(w[0]);
                 self.poke(id, Poke::Hop(STEP));
-                wins::activate(w[0]);
             }
         }
     }
     /// A click on a notification whose program finds the right place by itself, and comes to the front there.
-    fn hand_over(&mut self, aumid: String, app: &str, words: String) {
+    fn hand_over(&mut self, aumid: String, app: &str, click: Click) {
         let id = self.st.sender_of(&aumid, app);
         let front = wins::foreground();
         self.expect();
@@ -876,7 +872,7 @@ impl App {
         }
         let link = self.link.clone();
         util::thread("click", move || {
-            if !notify::clicked(&aumid, &words) {
+            if !notify::clicked(&aumid, &click) {
                 link.send(crate::jobs::Msg::Unheard(id));
             }
         });
@@ -919,9 +915,8 @@ impl App {
         let Some(w) = window else {
             return self.launch(id.to_string(), false);
         };
-        self.close(false);
+        self.pick_window(w);
         self.poke(&self.st.icon_of(id, w), Poke::Hop(STEP));
-        wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();

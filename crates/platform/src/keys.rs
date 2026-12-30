@@ -843,6 +843,20 @@ mod tests {
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::SwitchDone) });
     }
     #[test]
+    fn letting_go_of_alt_after_a_choice_does_not_switch_twice() {
+        for choice in [Some(VK_RETURN), Some(VK_2), None] {
+            let mut m = Machine::default();
+            run(&mut m, &ALL, &[(ALT, true), (TAB, true), (TAB, false)]);
+            if let Some(k) = choice {
+                let v = run(&mut m, &On { switching: true, ..ALL }, &[(k.0, true)]);
+                assert_eq!(v[0].key, Some(Key::SwitchKey(k.0)));
+                assert!(run(&mut m, &ALL, &[(k.0, false)])[0].swallow);
+            }
+            // Enter, a number or a click has already closed the switcher.
+            assert_eq!(run(&mut m, &ALL, &[(ALT, false)])[0], Verdict { swallow: false, mask: true, key: None });
+        }
+    }
+    #[test]
     fn alt_tab_is_left_to_windows_where_only_it_can_switch() {
         let mut m = Machine::default();
         let locked = On { locked: true, ..ALL };

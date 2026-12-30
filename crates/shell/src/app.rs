@@ -88,6 +88,8 @@ pub enum Tick {
     Unhover,
     /// Nothing has come of what was started.
     Passing,
+    /// Check the last window switch after the other thread has handled it.
+    Activation,
     /// Put what was chosen where the user was writing.
     Paste,
     /// The picture of a screenshot reaches the pill.
@@ -387,6 +389,7 @@ pub struct App {
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
+    activation: Option<wins::Activation>,
     /// The windows by when they were used, the last one first. Also those that are in no list right now, because they
     /// are on another virtual desktop.
     pub recent: Vec<isize>,
@@ -568,6 +571,7 @@ impl App {
             tray_hover: Default::default(),
             starting: vec![],
             switch_all: vec![],
+            activation: None,
             recent: vec![],
             pasting: None,
             flight: None,
@@ -1015,11 +1019,16 @@ impl App {
                 self.windows();
                 self.look_around();
             }
+            Tick::Activation => {
+                if let Some(request) = self.activation.take() {
+                    self.check_activation(request.check());
+                }
+            }
             Tick::Passing => {
                 if let Some(p) = self.passing.take() {
                     let ours = self.screens.iter().any(|s| s.input == p.holder);
                     if ours && wins::foreground() == p.holder && self.shown.panel.is_none() && wins::exists(p.before) {
-                        wins::activate(p.before);
+                        self.activate(p.before);
                     }
                 }
             }
@@ -1501,7 +1510,7 @@ impl App {
         // Somebody else has the keyboard by now, most likely the right one.
         let still = wins::foreground() == p.holder && h != p.holder;
         if still {
-            wins::activate(h);
+            self.activate(h);
         }
         still
     }
@@ -1559,8 +1568,8 @@ impl App {
             return;
         }
         // A window can belong to another one and still have a place of its own in the list.
-        let own = self.st.wins.iter().any(|w| w.hwnd == front);
-        smooth_core::tasks::used(&mut self.recent, if own { front } else { h });
+        let h = if self.st.wins.iter().any(|w| w.hwnd == front) { front } else { h };
+        smooth_core::tasks::used(&mut self.recent, h);
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
@@ -2996,6 +3005,21 @@ impl App {
             s.vanish(self.game && !called && taken(&self.covered, s.m.id));
         }
     }
+    /// Let the target process finish switching without blocking the shell. A second choice
+    /// replaces the first even if the first process is still busy.
+    pub fn activate(&mut self, h: isize) {
+        self.end_peek();
+        self.check_activation(wins::activate(h));
+    }
+
+    pub fn check_activation(&mut self, request: Option<wins::Activation>) {
+        self.activation = request;
+        self.cancel(Tick::Activation);
+        if self.activation.is_some() {
+            self.after(Tick::Activation, 40);
+        }
+    }
+
     /// Return the keyboard to whoever had it, if it is still with us.
     fn hand_back(&mut self) {
         let mine = wins::foreground();
@@ -3003,7 +3027,7 @@ impl App {
             // The window that was in front may be the one that was just closed.
             let next = Some(self.before).filter(|w| wins::exists(*w)).or_else(|| self.st.wins.iter().find(|w| !w.minimized && wins::exists(w.hwnd) && !wins::elsewhere(w.hwnd)).map(|w| w.hwnd));
             if let Some(w) = next {
-                wins::activate(w);
+                self.activate(w);
             }
         }
         self.before = 0;
