@@ -24,6 +24,9 @@ What this copy of Smooth has besides 0.7.0.
 
 - Alt+Tab can show the windows in depth, live: as a row that turns towards its middle (Cover Flow) or as a stack (Flip 3D). Choose it
   under Settings → Apps and windows → Alt+Tab → Appearance. The wheel goes through the windows, too, and a click takes the one you see.
+- Folders on the bar: hold an app over another one for a moment and let go, and they share one icon. A click shows the apps in it, to start
+  them or bring them forward. A right click on an app puts it into a folder or takes it out again, and one on the folder renames it or
+  takes it apart. The icon of a folder has a mark, a number or a colour when one of its apps has.
 
 ### Better
 
