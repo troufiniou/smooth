@@ -5,7 +5,7 @@ those who use Smooth: what they will notice, in plain words.
 
 ## Next
 
-What this copy of Smooth has besides 0.7.0.
+What this copy of Smooth has besides 0.7.1.
 
 ### New
 
@@ -28,6 +28,22 @@ What this copy of Smooth has besides 0.7.0.
 ### Better
 
 - The weather panel and the qBittorrent island speak the languages of 0.6.0; the newer ones show those texts in English.
+- Among apps that match a search equally well, the one you used most in the last two weeks comes first.
+- The folders of the Start menu are read much faster.
+- The clipboard history does not keep addresses with a password in them.
+
+### Fixed
+
+- The window chosen with Alt+Tab comes to the front, also where another one stayed in front of it.
+- A damaged file with your data is not written over before a copy of it could be kept.
+
+## 0.7.1
+
+### Fixed
+
+- Notifications show in the pill at once again. In 0.7.0 they could come many seconds late, or only with the next one.
+- A click on a notification of Discord, and of many other programs made with Electron, leads to the chat it is about. Until
+  now it only brought their window to the front.
 
 ## 0.7.0
 
