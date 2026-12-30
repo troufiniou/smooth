@@ -92,7 +92,7 @@ impl Flow {
     /// Sent for each byte received: since ever if that is known, or in this session.
     pub fn ratio(&self) -> Option<f64> {
         let (down, up) = self.ever.unwrap_or(self.session);
-        (down > 0).then(|| up as f64 / down as f64)
+        (down > 0).then_some(up as f64 / down as f64)
     }
 }
 
