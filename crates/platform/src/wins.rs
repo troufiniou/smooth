@@ -23,6 +23,7 @@ use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::PropertiesSystem::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -302,24 +303,130 @@ pub fn minimized(h: isize) -> bool {
 pub fn is_consent(h: isize) -> bool {
     minimized(h) && class(hwnd(h)) == "Credential Dialog Xaml Host"
 }
-pub fn activate(h: isize) {
+fn restore(w: HWND) {
     unsafe {
-        let w = hwnd(h);
         // Windows refuses this for programs that run as administrator, but lets us switch to them,
         // which brings them back as well. The question of Windows about an administrator takes neither, only the
         // command of its own menu.
         if IsIconic(w).as_bool() && !ShowWindowAsync(w, SW_RESTORE).as_bool() {
             let _ = PostMessageW(Some(w), WM_SYSCOMMAND, WPARAM(SC_RESTORE as usize), LPARAM(0));
-            crate::util::foreground(w);
             SwitchToThisWindow(w, true);
         }
     }
-    front(h);
 }
-/// Give it the keyboard, whatever state it is in.
-pub fn front(h: isize) {
-    // Bring its open dialog, if there is one.
-    crate::util::foreground(unsafe { GetLastActivePopup(hwnd(h)) });
+
+/// A hidden popup can still be the last one used. A separate taskbar window has its own button.
+fn activation_target(w: HWND) -> HWND {
+    unsafe {
+        let modal = !IsWindowEnabled(w).as_bool();
+        let popup = GetLastActivePopup(w);
+        if popup != w && usable_popup(popup, modal) {
+            return popup;
+        }
+        if modal {
+            return GetWindow(w, GW_ENABLEDPOPUP).ok().filter(|p| usable_popup(*p, true)).unwrap_or(w);
+        }
+        w
+    }
+}
+fn usable_popup(popup: HWND, modal: bool) -> bool {
+    unsafe {
+        if !IsWindowVisible(popup).as_bool() || !IsWindowEnabled(popup).as_bool() || cloaked(popup) {
+            return false;
+        }
+        let ex = WINDOW_EX_STYLE(GetWindowLongW(popup, GWL_EXSTYLE) as u32);
+        let separate = ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_APPWINDOW) || IsIconic(popup).as_bool();
+        !ex.contains(WS_EX_NOACTIVATE) && !click_through(ex) && (modal || !separate)
+    }
+}
+
+/// A foreground change across input queues completes on the other thread. Check the result
+/// without making the bar wait for that thread or attaching the two input queues.
+pub struct Activation {
+    window: isize,
+    process: u32,
+    previous: isize,
+    input: Option<u32>,
+}
+
+pub fn activate(h: isize) -> Option<Activation> {
+    switch_to(h, true)
+}
+
+/// A window being moved already has a placement on the way, including its maximised state.
+pub fn front(h: isize) -> Option<Activation> {
+    switch_to(h, false)
+}
+
+fn switch_to(h: isize, bring_back: bool) -> Option<Activation> {
+    let w = hwnd(h);
+    let process = pid(w);
+    if process == 0 || !unsafe { IsWindowVisible(w) }.as_bool() {
+        return None;
+    }
+    let previous = foreground();
+    if bring_back {
+        restore(w);
+    }
+    let target = activation_target(w);
+    if bring_back && target != w {
+        restore(target);
+    }
+    crate::util::foreground(target);
+    Some(Activation { window: h, process, previous, input: crate::util::last_input() })
+}
+
+impl Activation {
+    pub fn check(mut self) -> Option<Self> {
+        let w = hwnd(self.window);
+        if pid(w) != self.process || !unsafe { IsWindowVisible(w) }.as_bool() {
+            return None;
+        }
+        let target = activation_target(w);
+        let front = unsafe { GetForegroundWindow() };
+        if front == target && !unsafe { IsIconic(front) }.as_bool() {
+            raise_if_covered(w, front);
+        } else if self.may_retry(id(front), crate::util::last_input()) && !front_is_locked() {
+            // SwitchToThisWindow can activate a window in its own queue while leaving
+            // the old queue in front. Request the foreground again if nothing intervened.
+            if unsafe { IsIconic(target) }.as_bool() {
+                unsafe { SwitchToThisWindow(target, true) };
+            } else {
+                crate::util::foreground(target);
+            }
+            // The next check can only repair Z order.
+            self.input = None;
+            return Some(self);
+        }
+        None
+    }
+
+    fn may_retry(&self, front: isize, input: Option<u32>) -> bool {
+        self.input.is_some() && self.input == input && (front == 0 || front == self.previous || front == self.window)
+    }
+}
+
+/// The keyboard can be with the selected app while its window is still behind another one.
+/// Only repair the ordinary Z order. Leave topmost windows and the app's own dialogs alone.
+fn raise_if_covered(w: HWND, front: HWND) {
+    unsafe {
+        let root = GetAncestor(w, GA_ROOTOWNER);
+        let higher = |h: &HWND| GetWindow(*h, GW_HWNDPREV).ok();
+        for other in std::iter::successors(higher(&w), higher).take(1000) {
+            if WINDOW_EX_STYLE(GetWindowLongW(other, GWL_EXSTYLE) as u32).contains(WS_EX_TOPMOST) {
+                break;
+            }
+            if IsWindowVisible(other).as_bool() && !IsIconic(other).as_bool() && GetAncestor(other, GA_ROOTOWNER) != root && stays(id(other)) {
+                if GetForegroundWindow() != front {
+                    return;
+                }
+                // A window can add SWP_NOZORDER while handling WM_WINDOWPOSCHANGING.
+                let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
+                let _ = SetWindowPos(w, Some(HWND_TOP), 0, 0, 0, 0, flags);
+                break;
+            }
+        }
+    }
 }
 
 /// Move what is maximised to the room there is now, for each screen: its number, the old room and the new one. Windows does that by
@@ -1032,6 +1139,57 @@ pub fn says(exe: &str, what: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pending_switch_does_not_follow_a_new_choice() {
+        let switch = Activation { window: 2, process: 1, previous: 1, input: Some(42) };
+        assert!(switch.may_retry(1, Some(42)), "still with the previous window");
+        assert!(switch.may_retry(0, Some(42)), "between input queues");
+        assert!(switch.may_retry(2, Some(42)), "still minimised");
+        assert!(!switch.may_retry(3, Some(42)), "another app took focus");
+        assert!(!switch.may_retry(1, Some(43)), "the user clicked back");
+        assert!(!switch.may_retry(0, None), "cannot check for later input");
+        assert!(activate(0).is_none());
+    }
+
+    #[test]
+    fn only_an_open_dialog_can_take_its_owners_place() {
+        unsafe {
+            let make = |ex, owner| CreateWindowExW(ex, w!("STATIC"), w!("dialog"), WS_POPUP, -9000, -9000, 10, 10, owner, None, None, None).unwrap();
+            let owner = make(WS_EX_NOACTIVATE, None);
+            let popup = make(WINDOW_EX_STYLE(0), Some(owner));
+            assert!(!usable_popup(popup, false), "hidden since it was used");
+            let _ = ShowWindow(popup, SW_SHOWNOACTIVATE);
+            assert!(usable_popup(popup, false));
+            for style in [WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, WS_EX_TRANSPARENT | WS_EX_LAYERED] {
+                SetWindowLongW(popup, GWL_EXSTYLE, style.0 as i32);
+                assert!(!usable_popup(popup, false));
+            }
+            SetWindowLongW(popup, GWL_EXSTYLE, WS_EX_TOOLWINDOW.0 as i32);
+            assert!(usable_popup(popup, true), "a modal tool must remain reachable");
+            SetWindowLongW(popup, GWL_STYLE, (WS_POPUP | WS_VISIBLE | WS_DISABLED).0 as i32);
+            assert!(!usable_popup(popup, true));
+            DestroyWindow(owner).unwrap();
+            assert!(!usable_popup(popup, false));
+        }
+    }
+
+    #[test]
+    fn a_covered_window_can_be_raised_without_activating_or_pinning_it() {
+        unsafe {
+            let make = || CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_APPWINDOW, w!("STATIC"), w!("switch"), WS_POPUP | WS_VISIBLE, -9000, -9000, 10, 10, None, None, None, None).unwrap();
+            let (target, previous) = (make(), make());
+            SetWindowPos(previous, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).unwrap();
+            assert!(above(id(previous), id(target)));
+            raise_if_covered(target, GetForegroundWindow());
+            assert!(above(id(target), id(previous)));
+            for w in [target, previous] {
+                assert_eq!(GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0, 0);
+                assert_ne!(GetForegroundWindow(), w);
+                DestroyWindow(w).unwrap();
+            }
+        }
+    }
 
     #[test]
     fn a_banner_is_wider_than_the_notification_centre() {

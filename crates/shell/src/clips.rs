@@ -361,7 +361,7 @@ impl App {
             if !self.put(&k) {
                 return;
             }
-            wins::activate(p.to);
+            self.activate(p.to);
         }
         if p.since.elapsed() > Duration::from_secs(3) || !wins::exists(p.to) {
             return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
