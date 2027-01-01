@@ -3,19 +3,20 @@
 //! Everything about the sound is between us and Windows, which has a volume for what each program plays and records. Only
 //! hanging up needs Discord itself: its own button is pressed, the way a screen reader does it.
 use crate::audio::{controls_of, devices, enumerator, prefer, Control, Device};
-use crate::util::{data_dir, process_path, read, take, thread};
+use crate::util::{data_dir, process_path, read, run, take, thread};
 use crate::{wins, Post};
 use smooth_core::call::{caller, leaves, steps, Line, Muted};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use windows::core::*;
-use windows::Win32::Foundation::E_ACCESSDENIED;
+use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// How many steps the meters have.
 pub const STEPS: u8 = 30;
@@ -340,36 +341,101 @@ fn strays(e: &IMMDeviceEnumerator, flow: EDataFlow, device: &str) -> bool {
     !device.is_empty() && ![eConsole, eCommunications].into_iter().any(|r| usual(r) == device)
 }
 
-/// Press the button of Discord that leaves the call. Its page names its parts only once somebody has asked for them, so that is
-/// done several times.
-fn hang_up(exe: &str) -> Result<bool> {
+/// The button of Discord that leaves the call, if its page says that it is there.
+fn way_out(a: &IUIAutomation, exe: &str) -> Result<Option<IUIAutomationElement>> {
     unsafe {
-        let a: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_ALL)?;
-        if let Ok(a) = a.cast::<IUIAutomation2>() {
-            let _ = a.SetConnectionTimeout(1500);
-            let _ = a.SetTransactionTimeout(1500);
-        }
         let buttons = a.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ButtonControlTypeId.0))?;
         let names = a.CreateCacheRequest()?;
         names.AddProperty(UIA_NamePropertyId)?;
         names.AddProperty(UIA_BoundingRectanglePropertyId)?;
-        let begun = Instant::now();
-        while begun.elapsed() < Duration::from_secs(5) {
-            let mut best: Option<(i32, IUIAutomationElement)> = None;
-            for w in wins::all().into_iter().filter(|w| wins::class(*w).starts_with("Chrome_WidgetWin") && process_path(wins::pid(*w)).as_deref() == Some(exe)) {
-                let Ok(all) = a.ElementFromHandle(w).and_then(|root| root.FindAllBuildCache(TreeScope_Descendants, &buttons, &names)) else { continue };
-                for b in (0..all.Length().unwrap_or(0)).filter_map(|i| all.GetElement(i).ok()) {
-                    if b.CachedName().is_ok_and(|n| leaves(&n.to_string())) {
-                        // Linked accounts in the settings have such a button as well. That of the call is at the bottom.
-                        let at = b.CachedBoundingRectangle().map_or(0, |r| r.bottom);
-                        if best.as_ref().is_none_or(|b| at > b.0) {
-                            best = Some((at, b));
-                        }
+        let mut best: Option<(i32, IUIAutomationElement)> = None;
+        for w in windows_of(exe) {
+            let Ok(all) = a.ElementFromHandle(w).and_then(|root| root.FindAllBuildCache(TreeScope_Descendants, &buttons, &names)) else { continue };
+            for b in (0..all.Length().unwrap_or(0)).filter_map(|i| all.GetElement(i).ok()) {
+                if b.CachedName().is_ok_and(|n| leaves(&n.to_string())) {
+                    // Linked accounts in the settings have such a button as well. That of the call is at the bottom.
+                    let at = b.CachedBoundingRectangle().map_or(0, |r| r.bottom);
+                    if best.as_ref().is_none_or(|b| at > b.0) {
+                        best = Some((at, b));
                     }
                 }
             }
-            if let Some((_, b)) = best {
-                return b.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke().map(|()| true);
+        }
+        Ok(best.map(|(_, b)| b))
+    }
+}
+fn windows_of(exe: &str) -> Vec<HWND> {
+    wins::all().into_iter().filter(|w| wins::class(*w).starts_with("Chrome_WidgetWin") && process_path(wins::pid(*w)).as_deref() == Some(exe)).collect()
+}
+
+/// A window that was made visible, and where it was before.
+enum Shown {
+    Minimized(HWND),
+    /// Behind this one.
+    Behind(HWND, HWND),
+}
+impl Shown {
+    fn back(self) {
+        unsafe {
+            match self {
+                Shown::Minimized(w) => wins::minimize(w.0 as isize),
+                Shown::Behind(w, above) => drop(SetWindowPos(w, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)),
+            }
+        }
+    }
+}
+/// Discord says what is on its page only once the page has been seen: not while it is minimized, covered by another window
+/// or in the notification area. So it is shown for a moment, without the focus where that is possible.
+fn show(exe: &str) -> Vec<Shown> {
+    let real = |w: &HWND| unsafe { IsWindowVisible(*w).as_bool() && GetWindow(*w, GW_OWNER).is_err() } && !wins::title(w.0 as isize).is_empty();
+    let all: Vec<HWND> = windows_of(exe).into_iter().filter(real).collect();
+    if all.is_empty() {
+        // It only has an icon. Started again it opens its window.
+        run(exe, "", false);
+    }
+    let place = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    all.into_iter()
+        .filter_map(|w| unsafe {
+            if IsIconic(w).as_bool() {
+                let _ = ShowWindowAsync(w, SW_RESTORE);
+                return Some(Shown::Minimized(w));
+            }
+            if GetWindowLongPtrW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
+                return None;
+            }
+            let above = GetWindow(w, GW_HWNDPREV).ok();
+            // Something in the background gets above the window in use only this way.
+            let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, place);
+            let _ = SetWindowPos(w, Some(HWND_NOTOPMOST), 0, 0, 0, 0, place);
+            above.map(|above| Shown::Behind(w, above))
+        })
+        .collect()
+}
+
+/// Press the button of Discord that leaves the call.
+fn hang_up(exe: &str) -> Result<bool> {
+    unsafe {
+        let a: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_ALL)?;
+        if let Ok(a) = a.cast::<IUIAutomation2>() {
+            let _ = a.SetConnectionTimeout(2000);
+            // Its page has thousands of parts, and the first look at them takes a while.
+            let _ = a.SetTransactionTimeout(5000);
+        }
+        let begun = Instant::now();
+        let mut shown: Option<Vec<Shown>> = None;
+        while begun.elapsed() < Duration::from_secs(10) {
+            if let Some(b) = way_out(&a, exe)? {
+                let done = b.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke();
+                if done.is_ok() && shown.as_ref().is_some_and(|s| !s.is_empty()) {
+                    // Not before the page has dealt with it.
+                    std::thread::sleep(Duration::from_millis(500));
+                    shown.take().into_iter().flatten().for_each(Shown::back);
+                }
+                return done.map(|()| true);
+            }
+            // The first look only makes it put together what is on its page.
+            if shown.is_none() && begun.elapsed() > Duration::from_millis(900) {
+                shown = Some(show(exe));
             }
             std::thread::sleep(Duration::from_millis(300));
         }
