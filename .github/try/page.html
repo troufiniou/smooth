@@ -1,0 +1,12 @@
+<title>Call - Discord</title><div id="much" style="height:400px;overflow:auto"></div><div role="toolbar"><button aria-label="Mute">m</button><button id="d" aria-label="NAME"><svg width=20 height=20></svg></button></div>
+<script>
+document.getElementById('much').innerHTML = Array.from({ length: 1500 }, (_, i) => `<div><span>name ${i}</span><p>text <b>${i}</b></p><button aria-label="Reply ${i}">r</button></div>`).join('');
+document.addEventListener('visibilitychange', () => console.log('page is ' + document.visibilityState));
+(async () => {
+  await new Promise(r => setTimeout(r, 3000));
+  const ctx = new AudioContext(); const o = ctx.createOscillator(); const g = ctx.createGain(); g.gain.value = 0.3; o.connect(g).connect(ctx.destination); o.start();
+  const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+  console.log('call begins');
+  document.getElementById('d').onclick = () => { console.log('HUNG UP'); s.getTracks().forEach(x => x.stop()); setTimeout(() => ctx.close(), 1500); };
+})().catch(e => console.log('ERR ' + e));
+</script>
