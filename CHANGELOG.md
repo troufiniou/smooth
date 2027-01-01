@@ -30,6 +30,11 @@ What this copy of Smooth has besides 0.7.1.
   them or bring them forward. A right click on an app puts it into a folder or takes it out again, and one on the folder renames it or
   takes it apart. The icon of a folder has a mark, a number or a colour when one of its apps has.
 
+- A call in Discord is a small island for as long as it lasts, with its time and a button each for the microphone and the sound. A click
+  opens it: see who is heard, choose another microphone or other headphones, go to the call or hang up. The microphone and the
+  sound are turned off in Windows, so Discord itself does not show it. The devices change for all of Windows, as in the quick settings.
+  Turn the island off under Settings → Islands → Call in Discord.
+
 ### Better
 
 - The weather panel and the qBittorrent island speak the languages of 0.6.0; the newer ones show those texts in English.

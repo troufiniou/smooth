@@ -162,12 +162,12 @@ pub fn draw(ui: &mut Ui, i: Island) {
 }
 
 /// The meters, which need no new picture while what they say stays the same.
-pub fn meters(st: &State) -> [(u32, String); 5] {
+pub fn meters(st: &State) -> [(u64, String); 5] {
     use super::topic::*;
     [(MEMORY, Island::Memory), (CPU, Island::Cpu), (GPU, Island::Gpu), (DISKS, Island::Disk), (TRAFFIC, Island::Network)].map(|(t, i)| (t, detail(st, i, 0)))
 }
 /// Those with a curve. It moves on even then.
-pub fn curves(st: &State) -> u32 {
+pub fn curves(st: &State) -> u64 {
     use super::topic::*;
     match st.cfg.bar.meters {
         _ if st.cfg.bar.edge.upright() => 0,
@@ -217,6 +217,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
         }),
         Island::Network => format!("{} {}{}{} {}", tr("Download"), speed(&st.cfg.bar, s.down), comma(), tr("Upload"), speed(&st.cfg.bar, s.up)),
         Island::Qbit => super::qbit::detail(st),
+        Island::Call => super::call::detail(st),
         Island::Ai => {
             let all: Vec<_> = on_bar(st)
                 .flat_map(|(p, all)| {
@@ -260,6 +261,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::Qbit => w("qBittorrent"),
+        Island::Call => w("Call"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -652,6 +654,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Call => return call(f, st),
         Island::Desktops => return desks(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
@@ -1025,6 +1028,39 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         _ => {}
     }
     f.gap(after);
+}
+
+/// The call in Discord, with a button each for the microphone and the sound.
+fn call(f: &mut Flow, st: &State) {
+    let (c, one) = (f.c, Default::default());
+    let call = st.call.as_ref().unwrap_or(&one);
+    let side = if f.down { 8.0 } else { 9.0 };
+    f.gap(side);
+    f.add(24.0, |ui, r| super::call::picture(ui, call, r.center(24.0, 24.0)));
+    f.step(8.0);
+    // As wide as it will be for the next minutes.
+    let (says, green) = (countdown(call.seconds), if call.leaving { c.dim } else { c.good });
+    let like: String = says.chars().map(|d| if d.is_ascii_digit() { '8' } else { d }).collect();
+    f.sized(&says, &like, if f.down { 11.5 } else { 13.0 }, 600, green);
+    f.gap(if f.down { 5.0 } else { 9.0 });
+    for (n, input) in [true, false].into_iter().enumerate() {
+        f.gap(if n > 0 { 4.0 } else { 0.0 });
+        f.add(28.0, |ui, r| {
+            let q = r.center(28.0, 28.0);
+            let (glyph, off, label, act) = super::call::switch(call, input);
+            if off {
+                ui.p.fill(q, 14.0, c.bad);
+            } else {
+                ui.plate(q, 14.0, c.track);
+            }
+            super::call::sign(ui, glyph, off && !input, q, 14.0, if off { super::call::on_red(ui) } else { c.text });
+            let s = ui.spot(q, label, 14.0, act);
+            s.role = Role::Toggle(!off);
+            s.tip = Some(label.into());
+            s.alt = Act::Open(What::Menu(Menu::Bar));
+        });
+    }
+    f.gap(side - 2.0);
 }
 
 /// What was done on GitHub today, and how much on each of the last seven days.

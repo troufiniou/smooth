@@ -18,7 +18,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::toast::Click;
 use smooth_core::{feeds, quickadd, rect, Rect};
-use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, secret, stats, taskbar, tray, util, vault, wallpaper, wins};
+use smooth_platform::{apps, audio, call, clipboard, desks, media, net, notify, power, secret, stats, taskbar, tray, util, vault, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
 
@@ -623,6 +623,27 @@ impl App {
             Act::Quiet(on) => {
                 let _ = self.to.audio.send(audio::Cmd::MuteMicrophones(on));
             }
+            Act::CallMicrophone(off) => {
+                if let Some(c) = &mut self.st.call {
+                    c.muted.microphone = off;
+                }
+                let _ = self.to.call.send(call::Cmd::Microphone(off));
+                self.dirty |= topic::CALL;
+            }
+            Act::CallSound(off) => {
+                if let Some(c) = &mut self.st.call {
+                    c.muted.sound = off;
+                }
+                let _ = self.to.call.send(call::Cmd::Sound(off));
+                self.dirty |= topic::CALL;
+            }
+            Act::CallDevice(id) => drop(self.to.call.send(call::Cmd::Use(id))),
+            Act::CallOpen => {
+                if let Some(exe) = self.st.call.as_ref().map(|c| c.exe.clone()) {
+                    self.bring_caller(&exe);
+                }
+            }
+            Act::HangUp => drop(self.to.call.send(call::Cmd::HangUp)),
             Act::MuteApp(exe, on) => {
                 for s in self.st.sound.sessions.iter_mut().filter(|s| s.exe == exe) {
                     s.muted = on;
@@ -883,6 +904,20 @@ impl App {
             Some(i) if self.windows_behind(id).is_empty() => self.call_back(id, &i),
             _ => self.bring_any(id),
         }
+    }
+    /// The program that a call is in. While it only has its icon in the notification area it has no window that can be brought
+    /// forward. Started again, it shows the one it had.
+    pub fn bring_caller(&mut self, exe: &str) {
+        let owner = self.st.wins.iter().find(|w| w.exe == exe).and_then(|w| self.st.owner.get(&w.hwnd)).cloned();
+        if let Some(id) = owner {
+            return self.bring_any(&id);
+        }
+        self.expect();
+        self.close(false);
+        let exe = exe.to_string();
+        util::thread("launch", move || {
+            util::run(&exe, "", false);
+        });
     }
     /// The window of it that comes first, or a new one.
     pub fn bring_any(&mut self, id: &str) {

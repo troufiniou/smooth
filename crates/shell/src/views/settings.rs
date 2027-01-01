@@ -326,6 +326,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
         Island::Qbit => "qBittorrent",
+        Island::Call => tr("Call in Discord"),
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
@@ -385,6 +386,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.order",
             "bar.left",
             "bar.right",
+            "bar.calls",
             "bar.meters",
             "bar.disk",
             "bar.drive",
@@ -721,7 +723,7 @@ fn islands(l: &mut List) {
             return;
         }
         l.section(tr("On the bar of this screen"));
-        for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray())) {
+        for i in cfg.bar.shown().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray())) {
             let (on, key) = (cfg.bar.is_on(i, &key), key.clone());
             let act = Act::Set(Rc::new(move |c: &mut Config| {
                 c.bar.on_screen(&key, |s| {
@@ -763,7 +765,7 @@ fn islands(l: &mut List) {
             // The dock is always in the middle.
             Island::Apps if cfg.bar.split() => {}
             _ => {
-                let sub = l.room(i);
+                let sub = if i == Island::Call { tr("Only while there is one") } else { l.room(i) };
                 l.pick(island_name(i), sub, &places)
             }
         }
