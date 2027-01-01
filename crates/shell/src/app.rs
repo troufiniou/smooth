@@ -241,6 +241,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<Option<stats::Ask>>,
+    pub call: Sender<os::call::Cmd>,
     pub qui: Sender<jobs::QuiAsk>,
     pub clips: Sender<()>,
     pub loader: Loader,
@@ -275,7 +276,7 @@ pub struct App {
     pub to: Services,
     pub screens: Vec<Overlay>,
     pub shown: Shown,
-    pub dirty: u32,
+    pub dirty: u64,
     /// How many times something of the network was switched on or off.
     pub switched: u32,
     /// Whether the audio thread keeps an eye on the microphones.
@@ -369,6 +370,8 @@ pub struct App {
     listening: Option<String>,
     /// Whether the volume of single programs can be seen.
     mixing: bool,
+    /// The same for a call.
+    calling: bool,
     /// Songs whose words were asked for, `None` until there is an answer.
     songs: HashMap<String, Option<Vec<Song>>>,
     /// The song to ask for next.
@@ -483,6 +486,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
+            call: os::call::start(link.post(Msg::Call)),
             qui: jobs::qui(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
@@ -559,6 +563,7 @@ impl App {
             looks: 0,
             listening: None,
             mixing: false,
+            calling: false,
             songs: HashMap::new(),
             wish: String::new(),
             sings: false,
@@ -739,7 +744,7 @@ impl App {
         }
     }
 
-    fn refresh(&mut self, dirty: u32) {
+    fn refresh(&mut self, dirty: u64) {
         let mut failed = false;
         let mut whole = dirty == topic::ALL;
         for s in &mut self.screens {
@@ -841,6 +846,10 @@ impl App {
         };
         if mixing != std::mem::replace(&mut self.mixing, mixing) {
             let _ = self.to.audio.send(audio::Cmd::Watch(mixing));
+        }
+        let calling = widget == Some(Island::Call);
+        if calling != std::mem::replace(&mut self.calling, calling) {
+            let _ = self.to.call.send(os::call::Cmd::Watch(calling));
         }
         let sings = self.sings();
         if sings && !self.sings {
@@ -1701,8 +1710,23 @@ impl App {
                 }
             }
             Msg::InUse(v) => {
-                st.in_use = v;
+                if self.st.cfg.bar.zone(Island::Call).is_some() {
+                    let _ = self.to.call.send(os::call::Cmd::Recording(v.microphone.clone()));
+                }
+                self.st.in_use = v;
                 self.dirty |= topic::PRIVACY;
+            }
+            Msg::Call(os::call::News::Call(now)) => {
+                let changed = now.is_some() != st.call.is_some();
+                st.call = now;
+                self.dirty |= topic::CALL;
+                if changed && self.st.call.is_none() && self.panel() == Some(&What::Widget(Island::Call)) {
+                    self.close(true);
+                }
+            }
+            Msg::Call(os::call::News::Stuck(exe)) => {
+                self.bring_caller(&exe);
+                self.say(tr("That did not work"), tr("Please hang up in Discord itself."));
             }
             Msg::Xbox(on) => {
                 if self.xbox != on {
@@ -3777,6 +3801,10 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
+        if was.bar.zone(Island::Call).is_some() != now.bar.zone(Island::Call).is_some() {
+            let on = now.bar.zone(Island::Call).is_some();
+            let _ = self.to.call.send(if on { os::call::Cmd::Recording(self.st.in_use.microphone.clone()) } else { os::call::Cmd::Forget });
+        }
         if was.bar.adapter != now.bar.adapter {
             self.st.traffic.clear();
             self.later(Tick::Stats, 0);
@@ -3915,6 +3943,10 @@ impl App {
         self.screen_time();
         self.save_now();
         audio::stop_listening();
+        let (done, wait) = std::sync::mpsc::channel();
+        if self.to.call.send(os::call::Cmd::Stop(self.st.update.stage == Stage::Ready, done)).is_ok() {
+            let _ = wait.recv_timeout(Duration::from_secs(1));
+        }
         keys::stop();
         tray::stop();
         smooth_platform::indicator::stop();

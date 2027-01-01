@@ -422,6 +422,14 @@ pub enum Act {
     MuteApp(String, bool),
     /// Mute all microphones, or none.
     Quiet(bool),
+    /// Turn the microphone or the sound of the call off, or on again.
+    CallMicrophone(bool),
+    CallSound(bool),
+    /// Speak into the device with that id, or listen on it.
+    CallDevice(String),
+    /// Go to the program that the call is in.
+    CallOpen,
+    HangUp,
     /// Type with this layout.
     Keyboard(isize),
     Mode(os::power::Mode),
@@ -758,6 +766,8 @@ pub struct State {
     pub night: Option<bool>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// The call in Discord.
+    pub call: Option<os::call::Now>,
     /// The drives that can be pulled out, and the numbers of those that somebody wants to.
     pub drives: Vec<os::drives::Drive>,
     pub ejecting: Vec<u32>,
@@ -992,6 +1002,7 @@ impl State {
             drives: vec![],
             ejecting: vec![],
             in_use: Default::default(),
+            call: None,
             keyboard: Default::default(),
             keyboard_until: None,
             stats: Default::default(),
@@ -1344,7 +1355,7 @@ impl State {
     /// The islands of a screen, from left to right.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
         let key = self.key(monitor);
-        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key))
+        self.cfg.bar.shown().filter(move |i| self.cfg.bar.is_on(*i, key) && (*i != Island::Call || self.call.is_some()))
     }
     /// The app buttons of one screen. A folder is one of them, whatever the windows of its apps do.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {

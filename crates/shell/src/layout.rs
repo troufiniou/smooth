@@ -76,8 +76,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first. What only is to be
-        // clicked goes after all that is to be read.
-        let rank = |i: Island| (!matches!(i, Island::Tray | Island::Desktops | Island::ShowDesktop), from_pill(i));
+        // clicked goes after all that is to be read, and a call is over soon.
+        let rank = |i: Island| (i != Island::Call, !matches!(i, Island::Tray | Island::Desktops | Island::ShowDesktop), from_pill(i));
         // Keep the island showing an open panel even if its button would no longer fit.
         let Some(out) = items.iter().map(|i| i.kind).filter(|i| !i.fixed() && Some(*i) != owner).max_by_key(|i| rank(*i)) else { break };
         items.retain(|i| i.kind != out);
@@ -328,6 +328,32 @@ mod tests {
             assert!(panel.y > at(&all, Island::Status).bottom() && panel.bottom() < h / 2.0 + 200.0);
             for c in [Corner::TopLeft, Corner::BottomRight] {
                 assert!(all.iter().all(|a| apart(a.1, corner(&st, ctx, c, (300.0, 90.0)))), "{c:?}");
+            }
+        }
+    }
+    #[test]
+    fn a_call_has_an_island_while_it_lasts() {
+        let sh = shared();
+        for edge in Edge::ALL.iter().copied() {
+            for (w, h) in [(1920.0, 1080.0), (900.0, 900.0)] {
+                let (mut ctx, mut st) = screen(w, h);
+                st.cfg.bar.edge = edge;
+                let at = |all: &[(Island, Rect)], i: Island| all.iter().position(|a| a.0 == i);
+                assert_eq!(at(&islands(&st, &sh, &mut ctx, None), Island::Call), None);
+                st.call = Some(smooth_platform::call::Now { name: "Discord", seconds: 754, ..Default::default() });
+                let all = islands(&st, &sh, &mut ctx, None);
+                // The others leave before it does when there is little room.
+                let call = at(&all, Island::Call).unwrap_or_else(|| panic!("{edge:?} {w}x{h}: {all:?}"));
+                assert_eq!(Some(call + 1), at(&all, Island::Status));
+                for (n, a) in all.iter().enumerate() {
+                    assert!(on_screen(ctx, a.1) && all[..n].iter().all(|b| apart(a.1, b.1)), "{edge:?}: {all:?}");
+                }
+                // The next second does not move its neighbours.
+                let wide = all[call].1;
+                st.call.as_mut().unwrap().seconds += 1;
+                assert_eq!(islands(&st, &sh, &mut ctx, None)[call].1, wide);
+                st.cfg.bar.put(Island::Call, None);
+                assert_eq!(at(&islands(&st, &sh, &mut ctx, None), Island::Call), None);
             }
         }
     }

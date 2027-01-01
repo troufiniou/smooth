@@ -532,6 +532,32 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Widget(Island::Qbit)
         }
+        "call" | "call-off" | "call-bar" | "call-upright" => {
+            let device = |id: &str, name: &str, headphones| os::audio::Device { id: id.into(), name: name.into(), headphones };
+            let off = name == "call-off";
+            st.call = Some(os::call::Now {
+                exe: r"C:\Apps\Discord\Discord.exe".into(),
+                name: "Discord",
+                seconds: 12 * 60 + 34,
+                muted: smooth_core::call::Muted { microphone: name == "call-bar", sound: off },
+                you: 15,
+                others: if off { 0 } else { 9 },
+                microphones: vec![device("m", "Microphone", false)],
+                outputs: vec![device("a", "Headphones", true), device("b", "Desk speakers", false)],
+                microphone: "m".into(),
+                output: "b".into(),
+                stubborn: off,
+                leaving: false,
+            });
+            st.cfg.bar.order = vec![Island::Memory, Island::Status, Island::Pill, Island::Apps];
+            if name == "call-upright" {
+                st.cfg.bar.edge = Edge::Left;
+            }
+            if !matches!(name, "call" | "call-off") {
+                return Some(vec![]);
+            }
+            What::Widget(Island::Call)
+        }
         "dock" => {
             st.cfg.bar.put(Island::Qbit, Some(smooth_core::config::Zone::Middle));
             st.cfg.bar.split_up(true);

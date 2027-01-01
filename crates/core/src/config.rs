@@ -229,6 +229,7 @@ pub enum Island {
     Ai,
     Github,
     Qbit,
+    Call,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -249,6 +250,7 @@ impl Island {
         Island::Ai,
         Island::Github,
         Island::Qbit,
+        Island::Call,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
@@ -570,6 +572,9 @@ pub struct Bar {
     pub by_tray: Vec<String>,
     /// Those that nobody wants to see.
     pub tray_hidden: Vec<String>,
+    /// A call in Discord has an island for as long as it lasts. It is next to the clock until somebody moves it, and only
+    /// then in one of the rows.
+    pub calls: bool,
     /// An arrow next to the pinned ones opens the others, instead of the quick settings.
     pub tray_arrow: bool,
 }
@@ -655,13 +660,29 @@ impl Bar {
     }
     /// Which row an island is in, if it is on the bar at all.
     pub fn zone(&self, i: Island) -> Option<Zone> {
-        Self::ZONES.into_iter().find(|z| self.row(*z).contains(&i))
+        let of = |i: Island| Self::ZONES.into_iter().find(|z| self.row(*z).contains(&i));
+        of(i).or_else(|| of(Island::Status).filter(|_| i == Island::Call && self.calls))
+    }
+    /// The same as `islands`, with that of a call in its place even if nobody has given it one.
+    pub fn shown(&self) -> impl Iterator<Item = Island> + '_ {
+        let call = self.calls && !self.islands().any(|i| i == Island::Call);
+        self.islands().flat_map(move |i| [(call && i == Island::Status).then_some(Island::Call), Some(i)]).flatten()
+    }
+    /// Give the island of a call the place in its row that it has on the bar.
+    fn settle_call(&mut self) {
+        let Some(z) = self.zone(Island::Call).filter(|z| !self.row(*z).contains(&Island::Call)) else { return };
+        let row = self.row_mut(z);
+        let at = row.iter().position(|i| *i == Island::Status).unwrap_or(0);
+        row.insert(at, Island::Call);
     }
     /// Show an island in that row, or take it off the bar. A new one joins on the side of the middle, so that
     /// whatever is in the corner stays there. Only the button for the desktop belongs into the corner itself.
     pub fn put(&mut self, i: Island, to: Option<Zone>) {
         if self.zone(i) == to {
             return;
+        }
+        if i == Island::Call {
+            self.calls = to.is_some();
         }
         for z in Self::ZONES {
             self.row_mut(z).retain(|x| *x != i);
@@ -672,6 +693,9 @@ impl Bar {
     }
     /// Move an island into a row, behind another one there, or to its beginning.
     pub fn move_to(&mut self, i: Island, to: Zone, after: Option<Island>) {
+        if [Some(i), after].contains(&Some(Island::Call)) {
+            self.settle_call();
+        }
         for z in Self::ZONES {
             self.row_mut(z).retain(|x| *x != i);
         }
@@ -1267,6 +1291,7 @@ impl Default for Bar {
             tray_order: vec![],
             by_tray: vec![],
             tray_hidden: vec![],
+            calls: true,
             tray_arrow: false,
         }
     }
@@ -1824,6 +1849,27 @@ mod tests {
         assert_eq!(c.order, [Pill, Disk, Apps]);
         let all = Config { bar: c, ..Default::default() };
         assert_eq!(Config::parse(&toml::to_string_pretty(&all).unwrap()), all);
+    }
+    #[test]
+    fn a_call_is_next_to_the_clock_until_somebody_moves_it() {
+        use Island::*;
+        // Settings from before there was such an island have it, too.
+        let mut b = Config::parse("[bar]\norder = ['cpu', 'status', 'pill', 'apps']").bar;
+        let shown = |b: &Bar| b.shown().collect::<Vec<_>>();
+        assert_eq!((shown(&b), b.zone(Call)), (vec![Cpu, Call, Status, Pill, Apps], Some(Zone::Middle)));
+        b.put(Status, Some(Zone::Right));
+        assert_eq!(b.zone(Call), Some(Zone::Right));
+        // What is put behind it stays there.
+        b.move_to(Cpu, Zone::Right, Some(Call));
+        assert_eq!((&b.right[..], shown(&b).len()), (&[Call, Cpu, Status][..], 5));
+        b.put(Call, None);
+        assert_eq!((b.zone(Call), b.calls, shown(&b).contains(&Call)), (None, false, false));
+        let off = Config { bar: b.clone(), ..Default::default() };
+        assert_eq!(Config::parse(&toml::to_string_pretty(&off).unwrap()).bar.zone(Call), None);
+        b.put(Call, Some(Zone::Left));
+        assert_eq!((&b.left[..], b.calls), (&[Call][..], true));
+        b.reset_layout();
+        assert_eq!(b.layout(), Some(Layout::Middle));
     }
     #[test]
     fn the_button_for_the_desktop_keeps_its_corner() {

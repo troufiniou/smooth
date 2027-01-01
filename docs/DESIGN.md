@@ -211,6 +211,22 @@ without one the names decide. It is read when the quick settings open. While the
 goes, and the levels are read then and every ten minutes. Without the rings nothing listens. What makers send in their own way, mostly
 to a receiver in a USB port, is not known to Windows and not shown.
 
+## A call in Discord
+
+Discord lets other programs look into its calls only after its makers have approved them. So `platform/call.rs` goes by the sound. Windows tells
+which programs use a microphone (`Ears`, which listens anyway); only when Discord is among them does the thread of the call wake up, and
+it looks once a second until neither the microphone nor the sound of Discord is open any more (`core/call.rs`). The meters
+are read eight times a second, and only while the panel is open.
+
+The microphone and the sound are muted where Windows keeps the volume of each program. It remembers that even after the program
+has ended, and there is no switch for the microphone of a program in its settings. So what we have muted is written to `call.txt` first, is taken
+back when the call or Smooth ends, and after a crash with the next call. If Smooth starts again during the same call, it stays muted:
+nobody must be heard without knowing it. Another device gets the same as soon as it is seen.
+
+Hanging up presses the button in the window of Discord through UI Automation, as a screen reader would. It is known by its name, in the
+languages of Discord. The page in there says what is on it only once it has been seen, so a window that is minimized, covered or in the
+notification area is shown for a moment, and then goes back to where it was. Only one from the notification area stays. If the button is not found, or the call goes on, Discord comes forward and the pill says so.
+
 ## Sticks and disks
 
 `platform/drives.rs` lists what can be pulled out: what Windows calls removable and has a medium in it, and fixed disks on USB or FireWire, but never the
