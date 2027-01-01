@@ -28,9 +28,10 @@ pub struct Now {
     pub name: &'static str,
     pub seconds: i64,
     pub muted: Muted,
-    /// How loud it is here and there. Only while somebody looks, as is all below.
+    /// How loud it is here and there, while somebody looks.
     pub you: u8,
     pub others: u8,
+    /// Those there are. Kept up to date while somebody looks.
     pub microphones: Vec<Device>,
     pub outputs: Vec<Device>,
     /// The ids of those the call uses.
@@ -310,19 +311,19 @@ pub fn start(post: Post<News>) -> Sender<Cmd> {
                 leaving: until.is_some(),
                 ..Default::default()
             };
+            let used = |input| c.current(input).map(|v| v.device.clone()).unwrap_or_default();
+            (n.microphone, n.output) = (used(true), used(false));
             if watch {
                 let level = |input, muted: bool| if muted { 0 } else { c.of(input).filter(|v| v.open()).map(|v| steps(v.peak(), STEPS)).max().unwrap_or(0) };
                 (n.you, n.others) = (level(true, n.muted.microphone), level(false, n.muted.sound));
-                let used = |input| c.current(input).map(|v| v.device.clone()).unwrap_or_default();
-                (n.microphone, n.output) = (used(true), used(false));
-                match last.as_ref().filter(|l| !anew && !l.outputs.is_empty()) {
-                    Some(l) => (n.microphones, n.outputs, n.stubborn) = (l.microphones.clone(), l.outputs.clone(), l.stubborn),
-                    None => {
-                        n.microphones = devices(&e, eCapture).unwrap_or_default();
-                        n.outputs = devices(&e, eRender).unwrap_or_default();
-                        // It takes a moment to change over.
-                        n.stubborn = now.saturating_sub(chosen.max(since)) > 4000 && (strays(&e, eCapture, &n.microphone) || strays(&e, eRender, &n.output));
-                    }
+            }
+            match last.as_ref().filter(|_| !(watch && anew)) {
+                Some(l) => (n.microphones, n.outputs, n.stubborn) = (l.microphones.clone(), l.outputs.clone(), l.stubborn),
+                None => {
+                    n.microphones = devices(&e, eCapture).unwrap_or_default();
+                    n.outputs = devices(&e, eRender).unwrap_or_default();
+                    // It takes a moment to change over.
+                    n.stubborn = now.saturating_sub(chosen.max(since)) > 4000 && (strays(&e, eCapture, &n.microphone) || strays(&e, eRender, &n.output));
                 }
             }
             if last.as_ref() != Some(&n) {
