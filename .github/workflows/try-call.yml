@@ -16,7 +16,7 @@ jobs:
       - name: A page that calls
         shell: pwsh
         run: |
-          mkdir C:\try | Out-Null; cd C:\try; npm init -y | Out-Null; npm i electron 2>&1 | Select -Last 3
+          mkdir C:\try | Out-Null; cd C:\try; npm init -y | Out-Null; npm i electron 2>&1 | Select -Last 3; node node_modules\electron\install.js
           Copy-Item node_modules\electron\dist C:\Discord -Recurse; Rename-Item C:\Discord\electron.exe Discord.exe
           foreach ($name in 'Disconnect','Se déconnecter','Nobody knows this') {
             Write-Host "===== $name"
