@@ -224,7 +224,8 @@ back when the call or Smooth ends, and after a crash with the next call. If Smoo
 nobody must be heard without knowing it. Another device gets the same as soon as it is seen.
 
 Hanging up presses the button in the window of Discord through UI Automation, as a screen reader would. It is known by its name, in the
-languages of Discord. If it is not found, or the call goes on, Discord comes forward and the pill says so.
+languages of Discord. The page in there says what is on it only once it has been seen, so a window that is minimized, covered or in the
+notification area is shown for a moment, and then goes back to where it was. Only one from the notification area stays. If the button is not found, or the call goes on, Discord comes forward and the pill says so.
 
 ## Sticks and disks
 

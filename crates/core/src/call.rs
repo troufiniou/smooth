@@ -102,6 +102,7 @@ const LEAVE: &[&str] = &[
     "中斷連接",
     "Koppla från",
     "Koppla ned",
+    "Frakobl",
     "Afbryd",
     "Afbryd forbindelsen",
     "Koble fra",
@@ -117,6 +118,7 @@ const LEAVE: &[&str] = &[
     "डिस्कनेक्ट करें",
     "डिस्कनेक्ट",
     "Prekini vezu",
+    "Atsijungti",
     "Atsijungti nuo skambučio",
 ];
 /// Whether a button with that name leaves the call.
