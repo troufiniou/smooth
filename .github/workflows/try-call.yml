@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [d3f0fde5f96e530e6972cb3e0344a2b0ae5867ca, '']
+        ref: ['']
         electron: ['37', '45']
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
             (Get-Content -Raw $env:GITHUB_WORKSPACE\new\.github\try\page.html).Replace('NAME', 'Déconnecter') | Set-Content -Encoding utf8BOM $d\page.html
             '{"name":"discord","main":"main.js"}' | Set-Content $d\package.json
           }
-          foreach ($how in 'visible','minimized','tray','covered') {
+          foreach ($how in 'covered','visible','minimized','tray') {
             Write-Host "===== $how"
             $env:HOW = $how
             $p = Start-Process $env:GITHUB_WORKSPACE\code\target\debug\examples\probe.exe call -PassThru -RedirectStandardOutput C:\try\probe.txt
