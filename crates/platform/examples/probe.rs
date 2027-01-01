@@ -163,6 +163,44 @@ fn main() {
                 privacy::watch(show("in use"));
                 wait(200);
             }
+            // Time to begin a call in Discord. It is muted for a moment, and hung up.
+            "call" => {
+                let begun = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let there = begun.clone();
+                let tx = call::start(std::sync::Arc::new(move |n| match n {
+                    call::News::Call(n) => {
+                        there.store(n.is_some(), std::sync::atomic::Ordering::SeqCst);
+                        println!("{:?} {n:?}", t.elapsed());
+                    }
+                    call::News::Stuck(exe) => println!("{:?} {exe} did not hang up", t.elapsed()),
+                }));
+                let ears = tx.clone();
+                privacy::watch(std::sync::Arc::new(move |v: privacy::InUse| drop(ears.send(call::Cmd::Recording(v.microphone)))));
+                let is = |on, most: u32| {
+                    (0..most * 10).any(|_| {
+                        begun.load(std::sync::atomic::Ordering::SeqCst) == on || {
+                            wait(100);
+                            false
+                        }
+                    })
+                };
+                if is(true, 60) {
+                    let steps = [
+                        (call::Cmd::Watch(true), "watch"),
+                        (call::Cmd::Microphone(true), "microphone off"),
+                        (call::Cmd::Microphone(false), "microphone on"),
+                        (call::Cmd::Sound(true), "sound off"),
+                        (call::Cmd::Sound(false), "sound on"),
+                        (call::Cmd::HangUp, "hang up"),
+                    ];
+                    for (c, name) in steps {
+                        println!("{:?} -- {name}", t.elapsed());
+                        let _ = tx.send(c);
+                        wait(3000);
+                    }
+                    println!("over: {}", is(false, 15));
+                }
+            }
             _ => println!("unknown"),
         }
         println!("   {:?}", t.elapsed());

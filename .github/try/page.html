@@ -1,0 +1,13 @@
+<title>Call</title><div role="toolbar"><button aria-label="Mute">m</button><button id="d" aria-label="NAME"><svg width=20 height=20></svg></button></div>
+<script>
+(async () => {
+  const list = await navigator.mediaDevices.enumerateDevices(); console.log(list.map(d => d.kind + ':' + d.label).join(' | '));
+  await new Promise(r => setTimeout(r, 4000));
+  const ctx = new AudioContext(); const o = ctx.createOscillator(); const g = ctx.createGain(); g.gain.value = 0.3; o.connect(g).connect(ctx.destination); o.start();
+  const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  const a = ctx.createAnalyser(); ctx.createMediaStreamSource(s).connect(a); const b = new Float32Array(a.fftSize);
+  console.log('call begins');
+  const t = setInterval(() => { a.getFloatTimeDomainData(b); console.log('mic', Math.max(...b).toFixed(3)); }, 1000);
+  document.getElementById('d').onclick = () => { console.log('HUNG UP'); clearInterval(t); s.getTracks().forEach(x => x.stop()); setTimeout(() => ctx.close(), 1500); };
+})().catch(e => console.log('ERR ' + e));
+</script>
