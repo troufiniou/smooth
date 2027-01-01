@@ -3,7 +3,7 @@
 //! Everything about the sound is between us and Windows, which has a volume for what each program plays and records. Only
 //! hanging up needs Discord itself: its own button is pressed, the way a screen reader does it.
 use crate::audio::{controls_of, devices, enumerator, prefer, Control, Device};
-use crate::util::{data_dir, process_path, read, run, take, thread};
+use crate::util::{data_dir, foreground, process_path, read, run, take, thread};
 use crate::{wins, Post};
 use smooth_core::call::{caller, leaves, steps, Line, Muted};
 use std::path::PathBuf;
@@ -385,7 +385,7 @@ impl Shown {
     }
 }
 /// Discord says what is on its page only once the page has been seen: not while it is minimized, covered by another window
-/// or in the notification area. So it is shown for a moment, without the focus where that is possible.
+/// or in the notification area. So it is shown for a moment.
 fn show(exe: &str) -> Vec<Shown> {
     let real = |w: &HWND| unsafe { IsWindowVisible(*w).as_bool() && GetWindow(*w, GW_OWNER).is_err() } && !wins::title(w.0 as isize).is_empty();
     let all: Vec<HWND> = windows_of(exe).into_iter().filter(real).collect();
@@ -400,13 +400,16 @@ fn show(exe: &str) -> Vec<Shown> {
                 let _ = ShowWindowAsync(w, SW_RESTORE);
                 return Some(Shown::Minimized(w));
             }
-            if GetWindowLongPtrW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
+            let topmost = |w| GetWindowLongPtrW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+            if topmost(w) {
                 return None;
             }
-            let above = GetWindow(w, GW_HWNDPREV).ok();
+            let above = GetWindow(w, GW_HWNDPREV).ok().filter(|above| !topmost(*above));
             // Something in the background gets above the window in use only this way.
             let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, place);
             let _ = SetWindowPos(w, Some(HWND_NOTOPMOST), 0, 0, 0, 0, place);
+            // That alone does not make it look again at whether it is covered. Another window in use does.
+            foreground(w);
             above.map(|above| Shown::Behind(w, above))
         })
         .collect()
@@ -422,6 +425,7 @@ fn hang_up(exe: &str) -> Result<bool> {
             let _ = a.SetTransactionTimeout(5000);
         }
         let begun = Instant::now();
+        let front = HWND(wins::foreground() as _);
         let mut shown: Option<Vec<Shown>> = None;
         while begun.elapsed() < Duration::from_secs(10) {
             if let Some(b) = way_out(&a, exe)? {
@@ -430,6 +434,9 @@ fn hang_up(exe: &str) -> Result<bool> {
                     // Not before the page has dealt with it.
                     std::thread::sleep(Duration::from_millis(500));
                     shown.take().into_iter().flatten().for_each(Shown::back);
+                    if IsWindow(Some(front)).as_bool() && !IsIconic(front).as_bool() {
+                        foreground(front);
+                    }
                 }
                 return done.map(|()| true);
             }
