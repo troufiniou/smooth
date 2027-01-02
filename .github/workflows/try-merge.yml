@@ -1,0 +1,47 @@
+name: try-merge
+on:
+  push:
+    branches: [claude/project-thread-hxyhti]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: cargo build -p smooth-shell --profile fast --locked
+      - shell: pwsh
+        run: |
+          mkdir out | Out-Null
+          $s = "$pwd\target\fast\smooth.exe"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($n) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save("$pwd\out\$n.png")
+          }
+          $head = "[general]`nlanguage = 'fr'`nwelcomed = true`n"
+          $pins = "pins = ['Microsoft.Windows.Explorer', 'C:\Windows\System32\notepad.exe', 'C:\Windows\System32\mspaint.exe', 'C:\Windows\regedit.exe']`nfolders = [{ id = 1, name = 'Outils', apps = ['C:\Windows\System32\notepad.exe', 'C:\Windows\regedit.exe'] }]`n"
+          $cases = [ordered]@{ plain = "$head[bar]`n$pins"; split = "$head[bar]`nedge = 'top'`ndock = true`n$pins"; left = "$head[bar]`nedge = 'left'`n$pins" }
+          $bad = 0
+          foreach ($n in $cases.Keys) {
+            $d = "$env:APPDATA\Smooth"; mkdir $d -Force | Out-Null; $l = "$env:LOCALAPPDATA\Smooth"; mkdir $l -Force | Out-Null
+            foreach ($x in $d, $l) { Remove-Item "$x\crash.txt" -ErrorAction SilentlyContinue; Set-Content -Encoding utf8NoBOM "$x\config.toml" $cases[$n] }
+            $p = Start-Process $s '--try' -PassThru
+            Start-Sleep 12; Shot $n
+            Start-Process $s -Wait:$false; Start-Sleep 6; Shot "$n-settings"
+            $alive = -not $p.HasExited
+            Write-Host "$n alive=$alive"; if (-not $alive) { $bad++ }
+            Start-Process $s '--quit' -Wait; Start-Sleep 3
+            Write-Host "ended=$($p.HasExited)"; if (-not $p.HasExited) { $bad++; $p | Stop-Process -Force }
+            foreach ($x in $d, $l) { if (Test-Path "$x\crash.txt") { $bad++; Get-Content "$x\crash.txt" } }
+          }
+          Start-Process $s @('--render','bar','out\r-bar.png','fr','scale=2') -Wait -NoNewWindow
+          foreach ($v in 'weather','folder') { Start-Process $s @('--render',$v,"out\r-$v.png",'fr','scale=1') -Wait -NoNewWindow }
+          exit $bad
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pictures, path: out }
