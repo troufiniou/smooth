@@ -1,0 +1,60 @@
+id = "troufiniou.qui"
+name = "qBittorrent via qui"
+version = "1.0.0"
+api = 1
+description = "The speed and the torrents of qBittorrent, as your own qui tells them."
+author = "troufiniou"
+licence = "MIT"
+source = "https://github.com/troufiniou/smooth"
+icon = "icon.png"
+banner = "banner.jpg"
+main = "main.js"
+
+[[island]]
+id = "qbittorrent"
+name = "qBittorrent"
+
+[[setting]]
+key = "address"
+title = "Address of qui"
+hint = "As in the browser, such as https://qui.example.com"
+type = "address"
+
+[[setting]]
+key = "key"
+title = "API key"
+hint = "Made in qui; reading instances and torrents is enough"
+# Not a secret, as one of those can only be sent to hosts that are written down here, and everybody has qui somewhere else.
+# Smooth keeps it encrypted all the same, and lets the extension ask nobody but the address above.
+type = "text"
+
+[[setting]]
+key = "instance"
+title = "Instance"
+hint = "Its name in qui. Empty: all of them together"
+type = "text"
+
+[[setting]]
+key = "every"
+title = "Ask every"
+type = "choice"
+options = ["2 s", "5 s", "10 s", "30 s", "60 s"]
+default = "5 s"
+
+[[setting]]
+key = "download"
+title = "Download on the bar"
+type = "switch"
+default = true
+
+[[setting]]
+key = "upload"
+title = "Upload on the bar"
+type = "switch"
+default = true
+
+[[setting]]
+key = "ratio"
+title = "Ratio on the bar"
+hint = "Sent for each byte received"
+type = "switch"
