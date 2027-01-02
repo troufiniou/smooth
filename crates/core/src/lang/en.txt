@@ -18,7 +18,6 @@
 @add_articles = the
 @add_joiners = at, on, @
 @add_at = at, @
-@add_articles = the
 @add_am = am, a.m., in the morning, in the morning at, morning at, this morning at
 @add_pm = pm, p.m., in the afternoon, in the evening, in the afternoon at, in the evening at, afternoon at, evening at, this afternoon at, this evening at
 @add_hours = h, hr, hrs, hour, hours
