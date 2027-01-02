@@ -1,0 +1,15 @@
+[package]
+name = "smooth-host"
+description = "The process an extension of Smooth runs in"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+rquickjs = { version = "0.12", default-features = false, features = ["std", "loader"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+smooth-platform.workspace = true

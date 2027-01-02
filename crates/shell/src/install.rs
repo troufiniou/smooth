@@ -1,5 +1,6 @@
 //! Everything written outside the data folder: starting with Windows, the installed copy, and
 //! the connection to Claude Code. All of it belongs to the current user and can be undone.
+use crate::shop::HOST;
 use crate::win::{call, Call};
 use smooth_core::i18n::{pair, tr};
 use smooth_core::store::write_atomic;
@@ -104,6 +105,7 @@ pub fn install() -> Done {
         stop(&to)?;
         std::fs::create_dir_all(home()).map_err(wrong)?;
         std::fs::copy(&from, &to).map_err(wrong)?;
+        bring_host(&from, &to).map_err(wrong)?;
     }
     let path = to.to_string_lossy();
     apps::write_link(&shortcut(), &path, "", tr("A shell for Windows 11"))?;
@@ -133,6 +135,25 @@ pub fn install() -> Done {
     Ok(())
 }
 
+/// The process for extensions comes along if it lies beside the program, as it does in a build of one's own. One that stayed behind
+/// from another version would be taken for that of this one.
+fn bring_host(from: &Path, to: &Path) -> std::io::Result<()> {
+    let (from, to) = (from.with_file_name(HOST), to.with_file_name(HOST));
+    for _ in 0..30 {
+        // The one that runs ends a moment after Smooth.
+        if !to.exists() || std::fs::remove_file(&to).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if from.is_file() {
+        std::fs::copy(from, to)?;
+    } else if to.exists() {
+        std::fs::remove_file(to)?;
+    }
+    Ok(())
+}
+
 /// After an update: *Installed apps* in Windows should show the version that is there now.
 pub fn refresh() {
     let to = home().join("smooth.exe");
@@ -142,6 +163,20 @@ pub fn refresh() {
     let size = to.metadata().map(|m| m.len() / 1024).unwrap_or(0) as u32;
     let _ = util::reg_set_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion", env!("CARGO_PKG_VERSION"));
     let _ = util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, "EstimatedSize", size);
+}
+
+const LINKS: &str = r"Software\Classes\smooth";
+/// Links that begin with `smooth://` lead to the installed copy.
+pub fn take_links() {
+    if !installed() {
+        return;
+    }
+    let (open, line) = (format!(r"{LINKS}\shell\open\command"), format!("\"{}\" --link \"%1\"", exe().display()));
+    if util::reg_text(HKEY_CURRENT_USER, &open, "").as_deref() != Some(&line) {
+        for (path, name, value) in [(LINKS, "", "URL:Smooth"), (LINKS, "URL Protocol", ""), (&open, "", &line)] {
+            let _ = util::reg_set_text(HKEY_CURRENT_USER, path, name, value);
+        }
+    }
 }
 
 /// Undo all of it. Settings and lists are deleted only when the user says so.
@@ -164,7 +199,9 @@ pub fn uninstall() -> Done {
     smooth_platform::secret::forget(smooth_platform::secret::QUI);
     let _ = std::fs::remove_file(shortcut());
     crate::update::clean_beside(&to);
+    let _ = std::fs::remove_file(to.with_file_name(HOST));
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
+    util::reg_delete_tree(HKEY_CURRENT_USER, LINKS);
     // A folder chosen by a variable may hold more than our files.
     let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
@@ -339,6 +376,27 @@ pub fn claude_line() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_process_for_extensions_comes_along() {
+        let dir = std::env::temp_dir().join(format!("smooth-host-{}", std::process::id()));
+        let (a, b) = (dir.join("a").join("smooth.exe"), dir.join("b").join("smooth.exe"));
+        for d in [&a, &b] {
+            std::fs::create_dir_all(d.parent().unwrap()).unwrap();
+        }
+        let there = || std::fs::read(b.with_file_name(HOST)).ok();
+        bring_host(&a, &b).unwrap();
+        assert_eq!(there(), None);
+        for n in [b"1", b"2"] {
+            std::fs::write(a.with_file_name(HOST), n).unwrap();
+            bring_host(&a, &b).unwrap();
+            assert_eq!(there().as_deref(), Some(&n[..]));
+        }
+        // One of an earlier version does not stay beside a program that came without.
+        std::fs::remove_file(a.with_file_name(HOST)).unwrap();
+        bring_host(&a, &b).unwrap();
+        assert_eq!(there(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
     #[test]
     fn finds_a_program_that_was_moved_while_it_runs() {
         let dir = std::env::temp_dir().join(format!("smooth-moved-{}", std::process::id()));

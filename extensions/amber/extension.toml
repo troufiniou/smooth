@@ -1,0 +1,32 @@
+id = "smooth.amber"
+name = "Amber"
+version = "1.0.0"
+api = 1
+description = "Like an old terminal: amber letters on dark glass and square corners."
+author = "Smooth"
+licence = "MIT"
+source = "https://github.com/fursonek/smooth"
+icon = "icon.png"
+banner = "banner.jpg"
+
+[theme]
+corners = 15
+shadows = 60
+font = "Cascadia Mono"
+
+[theme.dark]
+accent = "#ffb000"
+text = "#ffc95c"
+glass = "#171006"
+tint = 0.92
+border = "#6b4a10"
+good = "#b8d24a"
+warn = "#ff8a1f"
+bad = "#ff5b3a"
+
+[theme.light]
+accent = "#9a5b00"
+text = "#3d2a08"
+glass = "#f6e9cc"
+tint = 0.92
+border = "#c9a866"

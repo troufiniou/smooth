@@ -43,12 +43,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable --no-self-update && rustup default stable
-      - run: cargo build --release --locked -p smooth-shell
+      - name: The program knows the sum of the process for extensions
+        shell: bash
+        run: |
+          cargo build --release --locked -p smooth-host
+          export SMOOTH_HOST_SUM="$(sha256sum target/release/smooth-host.exe | cut -d' ' -f1)"
+          cargo build --release --locked -p smooth-shell
+          test "$(sha256sum target/release/smooth-host.exe | cut -d' ' -f1)" = "$SMOOTH_HOST_SUM"
+          grep -aqF "$SMOOTH_HOST_SUM" target/release/smooth.exe
       - run: target\release\smooth.exe --version
       - name: It starts on a fresh Windows, without the Visual C++ runtime
         shell: bash
-        run: "! grep -aqi vcruntime140 target/release/smooth.exe"
+        run: "! grep -aqi vcruntime140 target/release/smooth.exe target/release/smooth-host.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: smooth-${{ matrix.arch }}
-          path: target/release/smooth.exe
+          path: |
+            target/release/smooth.exe
+            target/release/smooth-host.exe

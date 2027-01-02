@@ -1,6 +1,8 @@
 //! What typing in Start finds.
+use crate::ext::Tap;
 use crate::state::*;
 use crate::ui::g;
+use smooth_core::ext::Name;
 use smooth_core::i18n::{pair, tr};
 use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
@@ -67,7 +69,7 @@ pub fn tool(name: &str) -> Option<(char, &'static str, Act)> {
 }
 
 fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
-    Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score }
+    Hit { title: title.into(), sub: sub.into(), icon, act, verb: String::new(), kind, more: vec![], score }
 }
 
 fn app_hit(st: &State, app: &App, score: i32) -> Hit {
@@ -132,6 +134,29 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
     h
+}
+
+/// What the extensions have found. After a sign of their own they come first, and otherwise after what Smooth has found.
+fn theirs(st: &State) -> Vec<Hit> {
+    let mut v = vec![];
+    for e in st.exts.all.iter().filter(|e| e.record.on) {
+        let first = if e.manifest.search.as_ref().is_some_and(|s| !s.prefix.is_empty()) { 980 } else { 150 };
+        for (i, h) in e.hits.iter().enumerate() {
+            let act = match (h.click, &h.copy, &h.open) {
+                (Some(handler), ..) => Act::Tap(Tap { of: e.name, view: "search".into(), rev: e.query, handler, value: None }),
+                (_, Some(text), _) => Act::Copy(text.clone()),
+                (_, _, Some(url)) => smooth_core::ext::url::parse(url).map_or(Act::None, |u| Act::Url(u.to_string())),
+                _ => Act::None,
+            };
+            let icon = match h.icon {
+                Some(i) => IconRef::Glyph(i.0),
+                None if h.mark.is_empty() => IconRef::Extension(e.name),
+                None => IconRef::Mark(h.mark.clone()),
+            };
+            v.push(Hit { verb: h.action.clone(), ..hit(&h.title, &h.sub, icon, Name::new(&e.manifest.name).as_str(), act, first - i as i32) });
+        }
+    }
+    v
 }
 
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
@@ -235,6 +260,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(u) = search::as_url(q) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
+    v.extend(theirs(st));
     let (name, url) = st.cfg.search.web(q);
     v.push(hit(q, &tr("Search with {}").replace("{}", name), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 40));
     sort(&mut v);

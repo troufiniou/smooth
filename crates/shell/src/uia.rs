@@ -7,16 +7,18 @@
 #![allow(non_upper_case_globals)]
 use crate::app::App;
 use crate::overlay::Slot;
-use crate::state::{Act, Field, What};
+use crate::state::{Act, What};
 use crate::surface::Place;
 use crate::ui::Role;
 use crate::win::{self, Ev};
 use smooth_core::config::Island;
+use smooth_core::ext::Part;
 use smooth_core::Rect;
 use smooth_platform::util::{hwnd, id as handle};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Mutex;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::SAFEARRAY;
@@ -75,12 +77,22 @@ fn snap(win: isize) -> Rc<Snap> {
 
 // Numbers for places: the surface, which scrolled part it is in if any, and which one in it.
 const GROUP: usize = 0x7ffff;
+/// The islands of extensions that have been on the bar. Their numbers follow those of Smooth's own.
+static PARTS: Mutex<Vec<Part>> = Mutex::new(vec![]);
 fn surface_no(s: Slot) -> usize {
     match s {
         Slot::Menu => 1,
         Slot::Sheet => 2,
         Slot::Pop => 3,
         Slot::Note => 4,
+        Slot::Bar(Island::Extension(p)) => {
+            let mut all = PARTS.lock().unwrap_or_else(|e| e.into_inner());
+            let at = all.iter().position(|x| *x == p).unwrap_or_else(|| {
+                all.push(p);
+                all.len() - 1
+            });
+            5 + Island::ALL.len() + at
+        }
         Slot::Bar(i) => 5 + Island::ALL.iter().position(|x| *x == i).unwrap_or(0),
     }
 }
@@ -98,7 +110,11 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
         2 => Slot::Sheet,
         3 => Slot::Pop,
         4 => Slot::Note,
-        n => Slot::Bar(*Island::ALL.get(n.checked_sub(5)?)?),
+        n => {
+            let n = n.checked_sub(5)?;
+            let part = || Some(Island::Extension(*PARTS.lock().unwrap_or_else(|e| e.into_inner()).get(n - Island::ALL.len())?));
+            Slot::Bar(Island::ALL.get(n).copied().or_else(part)?)
+        }
     };
     let n = id & 0x3ffff;
     let place = match id >> 18 & 3 {
@@ -140,8 +156,8 @@ pub fn publish(a: &App) {
                     role: Some(spot.role),
                     r: px(r.offset(f.rect.x, f.rect.y)),
                     value: spot.value,
-                    text: field.map(|x| if x.secret() { String::new() } else { a.st.draft(x).to_string() }),
-                    secret: field.is_some_and(Field::secret),
+                    text: field.map(|x| if a.st.secret(x) { String::new() } else { a.st.draft(x).to_string() }),
+                    secret: field.is_some_and(|x| a.st.secret(x)),
                     hidden,
                 });
             }
@@ -472,7 +488,10 @@ mod tests {
     use super::*;
     #[test]
     fn numbers_lead_back_to_places() {
-        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note].into_iter().chain(Island::ALL.iter().map(|i| Slot::Bar(*i)));
+        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note]
+            .into_iter()
+            .chain(Island::ALL.iter().map(|i| Slot::Bar(*i)))
+            .chain([Slot::Bar(Island::Extension(Part::new("a.b", "c"))), Slot::Bar(Island::Extension(Part::new("a.b", "d")))]);
         for s in slots {
             for p in [Place::Chrome(0), Place::Chrome(7), Place::Body(0), Place::Body(900), Place::Day(0), Place::Day(12)] {
                 assert_eq!(decode(encode(s, p)), Some((s, p)));

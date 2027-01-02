@@ -1,6 +1,7 @@
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
 use crate::ask::Audience;
+use crate::ext::Keeper;
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
 use crate::overlay::{floats, in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
@@ -187,6 +188,13 @@ pub enum Tick {
     Start,
     /// Has a program done something about the click on its message?
     Answer,
+    /// An extension is to be started again.
+    Extensions,
+    Catalogue,
+    /// The time for an extension to draw the switcher is over.
+    Late,
+    /// The time for extensions to find something is over.
+    Hits,
 }
 
 struct TrayMenu {
@@ -236,6 +244,7 @@ pub struct Unsaved {
     pub stash: bool,
     pub screen: bool,
     pub habits: bool,
+    pub extensions: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -302,6 +311,8 @@ pub struct Run {
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
+    /// How many times in a row it has crashed before this.
+    pub crashes: u32,
 }
 
 pub struct App {
@@ -315,7 +326,7 @@ pub struct App {
     pub to: Services,
     pub screens: Vec<Overlay>,
     pub shown: Shown,
-    pub dirty: u32,
+    pub dirty: topic::Topics,
     /// How many times something of the network was switched on or off.
     pub switched: u32,
     /// Whether the audio thread keeps an eye on the microphones.
@@ -326,7 +337,8 @@ pub struct App {
     /// What to show if no other song follows.
     next_track: Option<media::Track>,
     pub unsaved: Unsaved,
-    writer: store::Writer,
+    pub ext: Keeper,
+    pub writer: store::Writer,
     lister: wins::Lister,
     icon_retries: smooth_core::icons::Retries,
     walls: HashMap<isize, Rc<Bitmap>>,
@@ -405,7 +417,7 @@ pub struct App {
     /// The taskbar of Explorer that knows of us.
     explorer: isize,
     rooms: taskbar::Rooms,
-    visible: bool,
+    pub visible: bool,
     /// How often the computer was measured since the numbers came into view.
     looks: u32,
     /// The player whose sound moves the bars.
@@ -516,7 +528,6 @@ impl App {
         let host = win::host()?;
         let (link, rx) = Link::new(host);
         let gfx = patiently(Gfx::new)?;
-        gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
         st.todos = store::load(&file(TODOS));
@@ -570,6 +581,7 @@ impl App {
             timers: vec![],
             next_track: None,
             unsaved: Unsaved::default(),
+            ext: Keeper::default(),
             writer,
             lister: wins::Lister::default(),
             icon_retries: Default::default(),
@@ -665,6 +677,7 @@ impl App {
             a.after(Tick::Save, 1000);
         }
         crate::clips::sweep(&a.st.stash);
+        a.find_extensions();
         a.look();
         a.windows();
         patiently(|| {
@@ -685,7 +698,7 @@ impl App {
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         let link = a.link.clone();
         // To the very end.
-        std::mem::forget(os::files::watch(&util::data_dir(), move || link.send(Msg::DataChanged)));
+        std::mem::forget(os::files::watch(&util::data_dir(), false, move || link.send(Msg::DataChanged)));
         a.watch_sources();
         a.refresh_apps();
         os::wallpaper::watch(a.link.post(|()| Msg::DesktopChanged));
@@ -695,6 +708,8 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Warnings, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.open_shop();
+        a.start_extensions();
         a.look_at_keyboard();
         a.look_for_drives();
         a.arrived();
@@ -780,6 +795,7 @@ impl App {
             }
             self.tell();
             self.aside();
+            self.tell_extensions(self.dirty);
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
             if self.renew_tip() {
@@ -810,7 +826,7 @@ impl App {
         }
     }
 
-    fn refresh(&mut self, dirty: u32) {
+    fn refresh(&mut self, dirty: topic::Topics) {
         let mut failed = false;
         let mut whole = dirty == topic::ALL;
         for s in &mut self.screens {
@@ -899,7 +915,7 @@ impl App {
             _ => None,
         };
         // Nobody reads a panel while the screen is off, though it may still be open.
-        if let Some(ms) = measure_every(self.shows(Island::meter), self.visible && widget.is_some_and(Island::meter), self.game, self.looks) {
+        if let Some(ms) = measure_every(self.shows(Island::meter) || self.meters_for_extensions(), self.visible && widget.is_some_and(Island::meter), self.game, self.looks) {
             if !self.waiting(Tick::Stats) {
                 self.after(Tick::Stats, ms);
             }
@@ -1277,6 +1293,10 @@ impl App {
             }
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
+            Tick::Extensions => self.due_extensions(),
+            Tick::Catalogue => self.due_list(),
+            Tick::Late => self.late(),
+            Tick::Hits => self.forget_hits(),
             Tick::Save => self.save(),
             Tick::Reread => self.reread(),
             Tick::Restyle => self.restyle(),
@@ -1493,6 +1513,7 @@ impl App {
                 self.save_now();
             }
             Ev::Call(Call::Quit) => self.quit(),
+            Ev::Call(Call::Link) => self.linked(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, load, at, files, pictures, text) => self.dropped(h, load, at, files, pictures, text),
             Ev::Drag(h, load, at) => self.dragged(h, load, at),
@@ -1771,6 +1792,10 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
+            Msg::Extension(n, turn, e) => self.heard(n, turn, e),
+            Msg::ExtensionWritten(n) => self.extension_written(n),
+            Msg::ExtensionFolder(dir) => self.offer_extension(dir),
+            Msg::Shop(g) => self.got(g),
             Msg::Players(players) => {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
@@ -2274,6 +2299,7 @@ impl App {
         };
         let round = cfg.bar.round_icons;
         self.st.colour(dark, accent);
+        self.typeface();
         let dark = self.st.pal.dark;
         if (crate::icons::LIGHT.swap(!dark, Relaxed) == dark) | (crate::icons::ROUND.swap(round, Relaxed) != round) {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
@@ -2582,7 +2608,7 @@ impl App {
         self.apps_again = vec![10_000, 4000];
         self.later(Tick::Apps, ms);
     }
-    fn refresh_search(&mut self) {
+    pub fn refresh_search(&mut self) {
         if self.panel() != Some(&What::Start) {
             return;
         }
@@ -2974,6 +3000,9 @@ impl App {
         if what != What::Start {
             self.st.start_folder = None;
         }
+        if what != What::Consent {
+            self.drop_offer();
+        }
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -3004,6 +3033,9 @@ impl App {
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.theirs.replaced(self.shown.panel.as_ref().map(|p| &p.what), &what);
+        if fresh {
+            self.stand_in(&what);
+        }
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.cover();
         // Before the keyboard: a hidden window cannot have it.
@@ -3063,6 +3095,9 @@ impl App {
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
         self.theirs.replaced(self.shown.panel.as_ref().map(|p| &p.what), &what);
+        if self.panel() != Some(&what) {
+            self.stand_in(&what);
+        }
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
@@ -3095,6 +3130,7 @@ impl App {
             What::Start => {
                 self.st.start_folder = None;
                 self.st.drafts.insert(Field::Search, TextBox::default());
+                self.ask_extensions("");
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.st.can_hibernate = util::session::can_hibernate();
                 self.st.open_folders.clear();
@@ -3159,6 +3195,10 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github), (Field::QuiUrl, &c.qui.url)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.fill_settings();
+                if matches!(w, What::Settings(Page::Extensions)) {
+                    self.look_into_shop();
+                }
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
@@ -3180,6 +3220,7 @@ impl App {
         match p.what {
             What::Switcher => self.clear_switch(),
             What::Start => self.theirs.closed(),
+            What::Consent => self.drop_offer(),
             _ => {}
         }
         self.commit_field();
@@ -3871,10 +3912,10 @@ impl App {
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
         if was.look != now.look || was.general.language != now.general.language || was.bar.round_icons != now.bar.round_icons {
-            if was.look.font != now.look.font {
-                self.gfx.shared.set_family(&now.look.font);
-            }
             self.look();
+            if was.general.language != now.general.language {
+                self.restart_extensions();
+            }
             if (was.look.glass, was.look.saving) != (now.look.glass, now.look.saving) {
                 self.wallpaper();
             }
@@ -4098,6 +4139,9 @@ impl App {
         if u.habits {
             ok &= to.save(file(HABITS), &st.habits).is_ok();
         }
+        if u.extensions {
+            ok &= serde_json::to_vec(&self.records()).is_ok_and(|b| to.write(file(crate::ext::RECORDS), b, vault::seal).is_ok());
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -4114,6 +4158,7 @@ impl App {
             Some(STASH) => u.stash = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
+            Some(crate::ext::RECORDS) => u.extensions = true,
             _ => return,
         }
         self.after(Tick::Save, 30_000);

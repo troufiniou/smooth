@@ -12,6 +12,9 @@ cargo build -p smooth-shell --profile fast     builds in seconds, runs like the 
 target\fast\smooth.exe --try                   beside your taskbar, no keys taken
 ```
 
+Extensions run in a second program, which has to lie beside the first. `cargo build --release --locked -p smooth-host -p smooth-shell` builds both,
+and `target\release\smooth.exe --install` installs both.
+
 Please use `--try` while working. If you do hide the taskbar and something goes wrong, `smooth --restore` brings it back.
 
 ## Before you send a change

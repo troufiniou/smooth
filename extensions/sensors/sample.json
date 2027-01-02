@@ -1,0 +1,7 @@
+{
+  "Software\\HWiNFO64\\VSB\\Sensor0": "CPU [#0]: Enhanced", "Software\\HWiNFO64\\VSB\\Label0": "CPU Package", "Software\\HWiNFO64\\VSB\\Value0": "61 °C",
+  "Software\\HWiNFO64\\VSB\\Sensor1": "GPU [#0]", "Software\\HWiNFO64\\VSB\\Label1": "GPU Temperature", "Software\\HWiNFO64\\VSB\\Value1": "83.4 °C",
+  "Software\\HWiNFO64\\VSB\\Sensor2": "CPU [#0]: Enhanced", "Software\\HWiNFO64\\VSB\\Label2": "CPU Package Power", "Software\\HWiNFO64\\VSB\\Value2": "88.2 W",
+  "Software\\HWiNFO64\\VSB\\Sensor3": "Mainboard", "Software\\HWiNFO64\\VSB\\Label3": "CPU Fan", "Software\\HWiNFO64\\VSB\\Value3": "1,240 RPM",
+  "Software\\HWiNFO64\\VSB\\Sensor4": "GPU [#0]", "Software\\HWiNFO64\\VSB\\Label4": "GPU Core Load", "Software\\HWiNFO64\\VSB\\Value4": "97.0 %"
+}

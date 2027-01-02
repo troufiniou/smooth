@@ -1,0 +1,22 @@
+id = "smooth.clock"
+name = "Analogue clock"
+version = "1.0.0"
+api = 1
+description = "A clock with hands on the bar, and a large one with a second hand in its panel."
+author = "Smooth"
+licence = "MIT"
+source = "https://github.com/fursonek/smooth"
+icon = "icon.png"
+banner = "banner.jpg"
+main = "main.js"
+
+[[island]]
+id = "clock"
+name = "Clock"
+
+[[setting]]
+key = "numbers"
+title = "Numbers"
+hint = "On the large clock"
+type = "switch"
+default = true

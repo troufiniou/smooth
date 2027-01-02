@@ -4,6 +4,7 @@ use smooth_core::agents::{Agent, Maker};
 use smooth_core::color::Color;
 use smooth_core::config::{Ai, Config, Tool};
 use smooth_core::date::{self, Date};
+use smooth_core::ext::Name;
 use smooth_core::feeds::{self, Town};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
@@ -48,6 +49,14 @@ pub enum Msg {
     /// What is pinned in the Start menu of Windows, if it tells.
     StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
     Key(os::keys::Key),
+    /// From an extension, with the number of its start.
+    Extension(Name, u64, crate::ext::Event),
+    /// Its author has changed something in its folder.
+    ExtensionWritten(Name),
+    /// The folder of one that is to be added.
+    ExtensionFolder(PathBuf),
+    /// From the list of extensions.
+    Shop(crate::shop::Got),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
     /// Recordings of the song with that key; `None` if nobody answered.
@@ -355,7 +364,7 @@ pub fn qui(link: &Link) -> Sender<QuiAsk> {
                 client = (ask.url.clone(), qui::Client::default());
             }
             let look = match os::secret::load(os::secret::QUI) {
-                Some(key) => client.1.look(ask.only, ask.lists, start.elapsed().as_secs_f64(), |path| match os::web::ask(&format!("{}{path}", ask.url), &key) {
+                Some(key) => client.1.look(ask.only, ask.lists, start.elapsed().as_secs_f64(), |path| match os::web::ask_own(&format!("{}{path}", ask.url), &key) {
                     Ok((200, text)) => Ok(text),
                     Ok((code, text)) => Err(qui::Trouble::of(code, &text)),
                     Err(e) if os::web::untrusted(&e) => Err(qui::Trouble::Certificate),
@@ -798,7 +807,7 @@ pub fn watch_source(link: &Link, path: &str) -> Option<os::files::Watch> {
     let dir = path.parent()?.to_path_buf();
     let written = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
     let mut last = written(&path);
-    os::files::watch(&dir, move || {
+    os::files::watch(&dir, false, move || {
         let now = written(&path);
         if now != std::mem::replace(&mut last, now) {
             link.send(Msg::MoreLimits);
@@ -975,6 +984,14 @@ pub fn keep_settings(link: &Link, cfg: Config) {
     });
 }
 /// Read them from such a file.
+pub fn choose_extension(link: &Link) {
+    let link = link.clone();
+    thread("pick", move || {
+        if let Some(dir) = crate::pick::extension().and_then(|p| Path::new(&p).parent().map(Path::to_path_buf)) {
+            link.send(Msg::ExtensionFolder(dir));
+        }
+    });
+}
 pub fn load_settings(link: &Link) {
     let link = link.clone();
     thread("settings", move || {

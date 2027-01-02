@@ -20,12 +20,12 @@ impl Drop for Watch {
         }
     }
 }
-/// Reports whenever something in a folder is written, renamed or deleted; sleeps in between.
-pub fn watch(dir: &std::path::Path, mut post: impl FnMut() + Send + 'static) -> Option<Watch> {
+/// Reports whenever something in a folder is written, renamed or deleted; sleeps in between. `deep`: also in the folders in it.
+pub fn watch(dir: &std::path::Path, deep: bool, mut post: impl FnMut() + Send + 'static) -> Option<Watch> {
     let end = Arc::new(unsafe { OwnedHandle::from_raw_handle(CreateEventW(None, true, false, None).ok()?.0) });
     let (dir, kept) = (HSTRING::from(dir.as_os_str()), Watch(end.clone()));
     crate::util::thread("files-watch", move || unsafe {
-        let Ok(h) = FindFirstChangeNotificationW(&dir, false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE) else { return };
+        let Ok(h) = FindFirstChangeNotificationW(&dir, deep, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE) else { return };
         while WaitForMultipleObjects(&[HANDLE(end.as_raw_handle()), h], false, INFINITE).0 == WAIT_OBJECT_0.0 + 1 {
             // Asked for again first, so that nothing is missed in between.
             let more = FindNextChangeNotification(h).is_ok();
@@ -111,7 +111,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("smooth-watch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, rx) = channel();
-        let watch = super::watch(&dir, move || tx.send(()).unwrap_or_default());
+        let watch = super::watch(&dir, false, move || tx.send(()).unwrap_or_default());
         // It takes a moment until somebody looks.
         let heard = (0..100).any(|i| {
             std::fs::write(dir.join("a.json"), i.to_string()).unwrap();

@@ -1,0 +1,14 @@
+id = "smooth.emoji"
+name = "Emoji"
+version = "1.0.0"
+api = 1
+description = "Type a colon and a word into the search of Start, like :rocket, and Enter copies the emoji."
+author = "Smooth"
+licence = "MIT"
+source = "https://github.com/fursonek/smooth"
+icon = "icon.png"
+banner = "banner.jpg"
+main = "main.js"
+
+[search]
+prefix = ":"

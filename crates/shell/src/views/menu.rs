@@ -1,9 +1,11 @@
 //! Right-click menus.
+use crate::ext::Do;
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{AtRest, Bar, Calendar, Config, DateShows, Detail, Engine};
+use smooth_core::ext::Name;
 use smooth_core::folders;
 use smooth_core::i18n::tr;
 use smooth_core::jumps;
@@ -37,6 +39,10 @@ pub fn question(st: &State, id: &str) -> String {
         _ => st.app_name(id),
     };
     tr("Uninstall {}?").replace("{}", &name)
+}
+pub fn forgetting(st: &State, n: Name) -> String {
+    let name = st.exts.get(n).map_or(n.as_str(), |e| &e.manifest.name);
+    tr("Remove {}?").replace("{}", name)
 }
 pub fn ending(st: &State, p: &Process) -> String {
     tr("End {}?").replace("{}", &st.app_name(&p.exe))
@@ -186,6 +192,10 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         Menu::End(p) => {
             let lost = says(NOTE, tr("What is not saved in it is lost").into());
             vec![says(QUESTION, ending(st, p)), lost, None, bad(g::STOP, tr("End task"), Act::EndProgram(p.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
+        }
+        Menu::Forget(n) => {
+            let lost = says(NOTE, tr("Its settings and what it has stored go with it").into());
+            vec![says(QUESTION, forgetting(st, *n)), lost, None, bad(g::DELETE, tr("Remove"), Act::Extension(*n, Do::Remove)), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];

@@ -753,6 +753,23 @@ pub fn sha256(b: &[u8]) -> String {
     let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut sum) }.is_ok();
     sum.iter().filter(|_| ok).map(|b| format!("{b:02x}")).collect()
 }
+/// Whether this was signed with the key that belongs to this one: ECDSA on P-256 over SHA-256. A key is two numbers of 32 bytes, and so
+/// is a signature.
+pub fn signed(key: &[u8; 64], signature: &[u8; 64], data: &[u8]) -> bool {
+    use windows::Win32::Security::Cryptography::*;
+    let mut sum = [0u8; 32];
+    let mut blob = [BCRYPT_ECDSA_PUBLIC_P256_MAGIC.to_le_bytes(), 32u32.to_le_bytes()].concat();
+    blob.extend(key);
+    unsafe {
+        let mut k = BCRYPT_KEY_HANDLE::default();
+        let ready = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut sum).is_ok() && BCryptImportKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, None, BCRYPT_ECCPUBLIC_BLOB, &mut k, &blob, 0).is_ok();
+        let ok = ready && BCryptVerifySignature(k, None, &sum, signature, BCRYPT_FLAGS(0)).is_ok();
+        if !k.is_invalid() {
+            let _ = BCryptDestroyKey(k);
+        }
+        ok
+    }
+}
 pub fn file_stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
@@ -1023,6 +1040,20 @@ mod tests {
     #[test]
     fn sums() {
         assert_eq!(super::sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+    /// What openssl has signed, with a key that was only made for this.
+    #[test]
+    fn signatures() {
+        let bytes = |s: &str| -> [u8; 64] { std::array::from_fn(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()) };
+        let (key, mut signature) = (
+            bytes("cc0df9e168087aff9ef0dc11c7728afeab0149c78f09c2ffb314a55056f008f9b494396ee301b43e237b14c3dbc225da12e711672070a06edddf24ff7fc91fc5"),
+            bytes("d15659c71122acee1e90edb5aa4bf8836e3fce8b529dad6fd61bc75c0d2a28d8012c2e7613d147a440317278ed7c7e68857b141a4bb3f8b597c17cda035c8899"),
+        );
+        assert!(super::signed(&key, &signature, b"abc"));
+        assert!(!super::signed(&key, &signature, b"abd"));
+        signature[40] ^= 1;
+        assert!(!super::signed(&key, &signature, b"abc"));
+        assert!(!super::signed(&[0; 64], &signature, b"abc"));
     }
     #[test]
     fn variables_are_taken_apart() {

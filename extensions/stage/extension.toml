@@ -1,0 +1,17 @@
+id = "smooth.stage"
+name = "Stage"
+version = "1.0.0"
+api = 1
+description = "Another Alt+Tab: all windows in a list, and a large picture of the chosen one beside it."
+author = "Smooth"
+licence = "MIT"
+source = "https://github.com/fursonek/smooth"
+icon = "icon.png"
+banner = "banner.jpg"
+main = "main.js"
+
+[[replace]]
+view = "switcher"
+
+[permissions]
+windows = true

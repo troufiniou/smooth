@@ -35,6 +35,12 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();
     }
+    if let Some(p) = key.strip_prefix(crate::views::ext::PICTURE) {
+        return image::load(p, 512).ok();
+    }
+    if let Some(p) = key.strip_prefix(crate::views::ext::BANNER) {
+        return image::load(p, 1024).ok();
+    }
     if key.starts_with("tray:") || key.is_empty() {
         return None;
     }

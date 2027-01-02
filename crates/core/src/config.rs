@@ -234,9 +234,13 @@ pub enum Island {
     Tray,
     Desktops,
     ShowDesktop,
+    /// One that an extension brings.
+    #[serde(untagged)]
+    Extension(crate::ext::Part),
 }
 
 impl Island {
+    /// Those of Smooth itself.
     pub const ALL: &'static [Island] = &[
         Island::Status,
         Island::Pill,
@@ -439,6 +443,8 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    /// Extensions get theirs by themselves, as long as somebody has read them and they want nothing new.
+    pub extension_updates: bool,
 }
 
 /// Alt+Tab, unless it is left to Windows.
@@ -1193,6 +1199,7 @@ impl Default for General {
             second_calendar: Calendar::Off,
             welcomed: false,
             updates: true,
+            extension_updates: true,
         }
     }
 }
@@ -2112,5 +2119,13 @@ mod tests {
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn the_island_of_an_extension_keeps_its_place() {
+        let p = crate::ext::Part::new("somebody.builds", "main");
+        let c = Config::parse("[bar]\norder = [\"pill\", \"ext:somebody.builds/main\", \"ext:nonsense\", \"cpu\"]\nright = [\"ext:somebody.builds/other\", \"status\"]");
+        assert!(c.bar.order.starts_with(&[Island::Pill, Island::Extension(p), Island::Cpu]), "{:?}", c.bar.order);
+        assert_eq!(c.bar.right.len(), 2);
+        assert_eq!(Config::parse(&c.text().unwrap()), c);
     }
 }
