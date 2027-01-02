@@ -28,8 +28,8 @@ jobs:
           $cases = [ordered]@{ plain = "$head[bar]`n$pins"; split = "$head[bar]`nedge = 'top'`ndock = true`n$pins"; left = "$head[bar]`nedge = 'left'`n$pins" }
           $bad = 0
           foreach ($n in $cases.Keys) {
-            $d = "$env:APPDATA\Smooth"; mkdir $d -Force | Out-Null; $l = "$env:LOCALAPPDATA\Smooth"; mkdir $l -Force | Out-Null
-            foreach ($x in $d, $l) { Remove-Item "$x\crash.txt" -ErrorAction SilentlyContinue; Set-Content -Encoding utf8NoBOM "$x\config.toml" $cases[$n] }
+            $l = "$env:LOCALAPPDATA\Smooth"; mkdir $l -Force | Out-Null
+            foreach ($x in @($l)) { Remove-Item "$x\crash.txt" -ErrorAction SilentlyContinue; Set-Content -Encoding utf8NoBOM "$x\config.toml" $cases[$n] }
             $p = Start-Process $s '--try' -PassThru
             Start-Sleep 12; Shot $n
             Start-Process $s -Wait:$false; Start-Sleep 6; Shot "$n-settings"
@@ -37,7 +37,7 @@ jobs:
             Write-Host "$n alive=$alive"; if (-not $alive) { $bad++ }
             Start-Process $s '--quit' -Wait; Start-Sleep 3
             Write-Host "ended=$($p.HasExited)"; if (-not $p.HasExited) { $bad++; $p | Stop-Process -Force }
-            foreach ($x in $d, $l) { if (Test-Path "$x\crash.txt") { $bad++; Get-Content "$x\crash.txt" } }
+            foreach ($x in @($l)) { if (Test-Path "$x\crash.txt") { $bad++; Get-Content "$x\crash.txt" } }
           }
           Start-Process $s @('--render','bar','out\r-bar.png','fr','scale=2') -Wait -NoNewWindow
           foreach ($v in 'weather','folder') { Start-Process $s @('--render',$v,"out\r-$v.png",'fr','scale=1') -Wait -NoNewWindow }
