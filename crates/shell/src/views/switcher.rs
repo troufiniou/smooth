@@ -70,7 +70,7 @@ fn cards(windows: &[isize], chosen: usize, look: SwitcherLook, w: f32) -> Vec<Ca
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let n = st.switch.len();
-    let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
+    let filter = if st.query(Field::Filter).is_empty() { 0.0 } else { 40.0 };
     if n == 0 {
         return (380.0, 130.0 + filter);
     }
@@ -85,14 +85,15 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
-    if !st.draft(Field::Filter).is_empty() {
+    let empty = st.query(Field::Filter).is_empty();
+    if !empty {
         let mut f = a.cut_top(34.0);
         a.cut_top(6.0);
         ui.p.icon(g::SEARCH, f.cut_left(28.0), 14.0, c.dim);
         ui.edit(f, Field::Filter, "", 14.0);
     }
     if st.switch.is_empty() {
-        return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
+        return ui.empty(a, g::WINDOW, tr("No windows"), if empty { "" } else { tr("Nothing matches") });
     }
     if st.cfg.switcher.look != SwitcherLook::Grid {
         return in_depth(ui, a);

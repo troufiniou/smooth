@@ -282,7 +282,8 @@ fn sun_and_moon(ui: &mut Ui, r: Rect, w: &Weather, now: i64) {
     let clock = |t: Option<i64>| t.map_or("–".to_string(), |t| st.clock(minutes(t)));
     let (sun, moon_card) = (cols[0], cols[1]);
     ui.card(sun);
-    let day = w.coming(now).first();
+    // A missing day must not borrow the sun of the next one.
+    let day = w.coming(now).first().filter(|d| d.date == Date::of(now));
     let (rise, set) = (day.and_then(|d| d.sunrise), day.and_then(|d| d.sunset));
     let (x, y, radius) = (sun.cx(), sun.y + 78.0, 58.0);
     // The way of the sun is the upper half of a circle: from nine o'clock to three.

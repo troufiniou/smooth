@@ -24,26 +24,34 @@ pub type Seal = fn(Vec<u8>) -> Vec<u8>;
 pub fn read(path: &Path) -> Option<String> {
     read_with(path, Ok)
 }
+/// The text in what a file holds, if it is proper text: UTF-8 with or without its mark, or what Notepad calls Unicode.
+pub fn text(bytes: &[u8]) -> Option<String> {
+    decode(bytes).ok()
+}
+/// `Err`: not proper text, read as well as it can be.
+fn decode(b: &[u8]) -> Result<String, String> {
+    if let Some(b) = b.strip_prefix(&[0xff, 0xfe]) {
+        let (pairs, tail) = b.as_chunks::<2>();
+        let units: Vec<_> = pairs.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        return match String::from_utf16(&units) {
+            Ok(t) if tail.is_empty() => Ok(t),
+            Ok(t) => Err(t),
+            Err(_) => Err(String::from_utf16_lossy(&units)),
+        };
+    }
+    let b = b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(b);
+    std::str::from_utf8(b).map(String::from).map_err(|_| String::from_utf8_lossy(b).into_owned())
+}
 fn read_with(path: &Path, open: Open) -> Option<String> {
     for wait in [0, 50, 150, 400, 900] {
         std::thread::sleep(Duration::from_millis(wait));
         match std::fs::read(path).and_then(open) {
             Ok(b) => {
-                if let Some(b) = b.strip_prefix(&[0xff, 0xfe]) {
-                    // What Notepad calls Unicode. Keep the original before any lossy recovery, as for UTF-8.
-                    let (pairs, tail) = b.as_chunks::<2>();
-                    let units: Vec<_> = pairs.iter().map(|c| u16::from_le_bytes(*c)).collect();
-                    let text = String::from_utf16(&units);
-                    if !tail.is_empty() || text.is_err() {
-                        let _ = keep_bad(path, true);
-                    }
-                    return Some(text.unwrap_or_else(|_| String::from_utf16_lossy(&units)));
-                }
-                let b = b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&b);
-                if std::str::from_utf8(b).is_err() {
+                // Keep the original before any lossy recovery.
+                return Some(decode(&b).unwrap_or_else(|t| {
                     let _ = keep_bad(path, true);
-                }
-                return Some(String::from_utf8_lossy(b).into_owned());
+                    t
+                }));
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
             Err(_) => {}
@@ -257,6 +265,14 @@ pub struct Todo {
 pub struct OwnEvent {
     pub title: String,
     pub start: i64,
+    /// `None` for legacy entries saved before this field existed (midnight meant all-day).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_day: Option<bool>,
+}
+impl OwnEvent {
+    pub fn is_all_day(&self) -> bool {
+        self.all_day.unwrap_or_else(|| crate::date::minutes(self.start) == 0)
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -517,6 +533,18 @@ mod tests {
         bytes
     }
     #[test]
+    fn text_is_text_however_it_was_saved() {
+        let unicode = |s: &str| utf16(&s.encode_utf16().collect::<Vec<_>>());
+        assert_eq!(text(b"name = 'Zo\xc3\xab'").as_deref(), Some("name = 'Zoë'"));
+        assert_eq!(text(b"\xef\xbb\xbfname = 'Zo\xc3\xab'").as_deref(), Some("name = 'Zoë'"));
+        // The `>` of Windows PowerShell writes this.
+        assert_eq!(text(&unicode("name = 'Zoë'")).as_deref(), Some("name = 'Zoë'"));
+        // The ANSI of Windows with a letter of its own, and half a letter.
+        assert_eq!(text(b"name = 'Zo\xeb'"), None);
+        assert_eq!(text(&[unicode("a"), vec![b'b']].concat()), None);
+        assert_eq!(text(b""), Some(String::new()));
+    }
+    #[test]
     fn odd_utf16_byte_is_kept_before_the_next_save() {
         let p = std::env::temp_dir().join(format!("smooth-odd-utf16-{}.json", std::process::id()));
         let bad = p.with_extension("bad");
@@ -620,5 +648,18 @@ mod tests {
         assert_eq!(used.lift("racers", "Zombie Racers", ""), 29, "both of its programs");
         assert_eq!(used.lift("steam://rungameid/570", "Dota 2", r"C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta"), 29);
         assert_eq!((used.lift("steam", "Steam", ""), used.lift("other", "Dota", r"D:\Dota")), (0, 0), "its games are not Steam");
+    }
+    #[test]
+    fn own_event_distinguishes_legacy_and_explicit_midnight() {
+        let d = Date::new(2026, 12, 24);
+        let legacy_midnight: OwnEvent = serde_json::from_str(&format!(r#"{{"title":"Holiday","start":{}}}"#, d.at(0))).unwrap();
+        let legacy_timed: OwnEvent = serde_json::from_str(&format!(r#"{{"title":"Call","start":{}}}"#, d.at(9 * 60))).unwrap();
+        assert!(legacy_midnight.is_all_day());
+        assert!(!legacy_timed.is_all_day());
+
+        let explicit_midnight = OwnEvent { title: "Deploy".into(), start: d.at(0), all_day: Some(false) };
+        let explicit_all_day = OwnEvent { title: "Trip".into(), start: d.at(0), all_day: Some(true) };
+        assert!(!explicit_midnight.is_all_day());
+        assert!(explicit_all_day.is_all_day());
     }
 }
