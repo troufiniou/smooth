@@ -1,0 +1,11 @@
+{
+  "https://api.github.com/repos/fursonek/smooth/actions/runs?per_page=12": {
+    "workflow_runs": [
+      { "id": 5, "name": "CI", "display_title": "Draw the clock with one brush", "head_branch": "main", "status": "in_progress", "conclusion": null, "updated_at": "2027-01-02T10:00:00Z", "html_url": "https://github.com/fursonek/smooth/actions/runs/5" },
+      { "id": 4, "name": "CI", "display_title": "Keep the pill where it is while a menu is open", "head_branch": "main", "status": "completed", "conclusion": "success", "updated_at": "2027-01-02T08:00:00Z", "html_url": "https://github.com/fursonek/smooth/actions/runs/4" },
+      { "id": 3, "name": "CI", "display_title": "Add a widget for the tide", "head_branch": "tide", "status": "completed", "conclusion": "failure", "updated_at": "2027-01-01T20:00:00Z", "html_url": "https://github.com/fursonek/smooth/actions/runs/3" },
+      { "id": 2, "name": "Release", "display_title": "Version 0.7.2", "head_branch": "v0.7.2", "status": "completed", "conclusion": "success", "updated_at": "2027-01-01T12:00:00Z", "html_url": "https://github.com/fursonek/smooth/actions/runs/2" },
+      { "id": 1, "name": "CI", "display_title": "Try another way to wait", "head_branch": "main", "status": "completed", "conclusion": "cancelled", "updated_at": "2026-12-30T12:00:00Z", "html_url": "https://github.com/fursonek/smooth/actions/runs/1" }
+    ]
+  }
+}

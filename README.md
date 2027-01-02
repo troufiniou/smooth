@@ -241,6 +241,7 @@ else talks to the network only once you switch it on:
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
+| Extensions | nothing about you, to [GitHub](https://github.com/fursonek/smooth-extensions): the list when you open their page, and four times a day once you have one. What an extension may reach itself is shown before you add it |
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 | qBittorrent | your own [qui](https://github.com/autobrr/qui), once you enter its address and a key; Windows keeps the key, not `config.toml` |
 
@@ -304,6 +305,15 @@ it is: a script that asks them every now and then and saves the answer is enough
 and it does not belong into an address either. What `agy usage --json` of Antigravity prints is understood in the same way. Smooth does not start
 that one, because Google does not want other programs to.
 
+## Extensions
+
+Others can add to Smooth: islands for the bar with a panel below them, things to find in the search, another Alt+Tab, themes. They are at
+[smoothapp.dev/extensions](https://smoothapp.dev/extensions), and a click there brings one into Smooth, after it has told you what it may do.
+Each runs in a process of its own that Windows allows nothing, and gets only what you have agreed to. **Verified** means that we have read
+the code of this version; the others are marked as not checked.
+
+[docs/EXTENSIONS.md](docs/EXTENSIONS.md) shows how to write one. It takes a text editor and nothing else.
+
 ## Known limits
 
 - Virtual desktops and Win+Tab stay with Windows. The island for them presses its shortcuts, which does nothing while a program that runs as
@@ -326,6 +336,7 @@ that one, because Google does not want other programs to.
 | [`crates/core`](crates/core) | everything decided without asking Windows; fully unit-tested |
 | [`crates/platform`](crates/platform) | windows, sound, media, notifications, network, taskbar |
 | [`crates/shell`](crates/shell) | the program |
+| [`crates/host`](crates/host) | the process an extension runs in |
 
 [docs/DESIGN.md](docs/DESIGN.md) explains how it works and why. [CONTRIBUTING.md](CONTRIBUTING.md) says how to change it.
 The film and the banner above are code too: see [`film`](film).

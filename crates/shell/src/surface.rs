@@ -3,6 +3,7 @@
 use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
+use crate::views::topic::Topics;
 use smooth_compose::glass::{fade, go, put, scale, zoom};
 use smooth_compose::parts::{glide, push, soft_edges, Caret, Frame, Lens, Marquee, Verse, Wave};
 use smooth_compose::play;
@@ -1253,7 +1254,7 @@ impl Surface {
         self.glass.fade_out(self.glass.left(Instant::now()))
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
-    pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
+    pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: Topics, spring: Option<Spring>) -> Result<()> {
         let key = views::key(cx.st, what, cx.ctx.monitor);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
@@ -1295,7 +1296,7 @@ impl Surface {
             let left = was.leave(out);
             self.old.push((was, Instant::now() + out));
             entered.and(left)?;
-        } else if sized || other || dirty & views::topics(what) != 0 {
+        } else if sized || other || dirty & views::topics(cx.st, what) != 0 {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
         self.rect = r;

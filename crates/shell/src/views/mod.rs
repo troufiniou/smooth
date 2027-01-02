@@ -1,6 +1,8 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod consent;
+pub mod ext;
 pub mod folder;
 pub mod home;
 pub mod marks;
@@ -22,41 +24,45 @@ use smooth_compose::painter::Shared;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
-    pub const CLOCK: u32 = 1;
-    pub const MEDIA: u32 = 1 << 1;
-    pub const SOUND: u32 = 1 << 2;
-    pub const NET: u32 = 1 << 3;
-    pub const POWER: u32 = 1 << 4;
-    pub const CPU: u32 = 1 << 5;
-    pub const APPS: u32 = 1 << 6;
-    pub const ICONS: u32 = 1 << 7;
-    pub const NOTES: u32 = 1 << 8;
-    pub const TRAY: u32 = 1 << 9;
-    pub const WEATHER: u32 = 1 << 10;
-    pub const AGENDA: u32 = 1 << 11;
-    pub const LISTS: u32 = 1 << 12;
-    pub const TIMER: u32 = 1 << 13;
-    pub const SEARCH: u32 = 1 << 14;
-    pub const LIMITS: u32 = 1 << 15;
-    pub const GITHUB: u32 = 1 << 16;
-    pub const SCREEN: u32 = 1 << 17;
-    pub const WALL: u32 = 1 << 18;
-    pub const EDIT: u32 = 1 << 19;
-    pub const PRIVACY: u32 = 1 << 20;
-    pub const PILL: u32 = 1 << 21;
-    pub const VIEW: u32 = 1 << 22;
-    pub const UPDATE: u32 = 1 << 23;
-    pub const PLAYERS: u32 = 1 << 24;
-    pub const MEMORY: u32 = 1 << 25;
-    pub const DISKS: u32 = 1 << 26;
-    pub const TRAFFIC: u32 = 1 << 27;
-    pub const GPU: u32 = 1 << 30;
-    pub const STATS: u32 = CPU | MEMORY | DISKS | TRAFFIC | GPU;
-    pub const KEYBOARD: u32 = 1 << 28;
+    /// More of them than an `u32` has bits.
+    pub type Topics = u64;
+    pub const CLOCK: Topics = 1;
+    pub const MEDIA: Topics = 1 << 1;
+    pub const SOUND: Topics = 1 << 2;
+    pub const NET: Topics = 1 << 3;
+    pub const POWER: Topics = 1 << 4;
+    pub const CPU: Topics = 1 << 5;
+    pub const APPS: Topics = 1 << 6;
+    pub const ICONS: Topics = 1 << 7;
+    pub const NOTES: Topics = 1 << 8;
+    pub const TRAY: Topics = 1 << 9;
+    pub const WEATHER: Topics = 1 << 10;
+    pub const AGENDA: Topics = 1 << 11;
+    pub const LISTS: Topics = 1 << 12;
+    pub const TIMER: Topics = 1 << 13;
+    pub const SEARCH: Topics = 1 << 14;
+    pub const LIMITS: Topics = 1 << 15;
+    pub const GITHUB: Topics = 1 << 16;
+    pub const SCREEN: Topics = 1 << 17;
+    pub const WALL: Topics = 1 << 18;
+    pub const EDIT: Topics = 1 << 19;
+    pub const PRIVACY: Topics = 1 << 20;
+    pub const PILL: Topics = 1 << 21;
+    pub const VIEW: Topics = 1 << 22;
+    pub const UPDATE: Topics = 1 << 23;
+    pub const PLAYERS: Topics = 1 << 24;
+    pub const MEMORY: Topics = 1 << 25;
+    pub const DISKS: Topics = 1 << 26;
+    pub const TRAFFIC: Topics = 1 << 27;
+    pub const GPU: Topics = 1 << 30;
+    pub const STATS: Topics = CPU | MEMORY | DISKS | TRAFFIC | GPU;
+    pub const KEYBOARD: Topics = 1 << 28;
     /// Another second on the clock of the bar.
-    pub const SECOND: u32 = 1 << 29;
-    pub const QUI: u32 = 1 << 31;
-    pub const ALL: u32 = u32::MAX;
+    pub const SECOND: Topics = 1 << 29;
+    pub const QUI: Topics = 1 << 31;
+    /// What the extensions show.
+    pub const EXT: Topics = 1 << 32;
+    pub const ALL: Topics = Topics::MAX;
 }
 
 /// What a surface is called, for those who cannot see it.
@@ -82,20 +88,27 @@ pub fn title(st: &State, w: &What) -> String {
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(Menu::End(p)) => menu::ending(st, p),
+        What::Menu(Menu::Forget(n)) => menu::forgetting(st, *n),
+        What::Consent => st.exts.offer.as_ref().map_or(String::new(), |o| o.manifest.name.clone()),
         What::Menu(Menu::Reset(p)) => settings::reset(*p).0.into(),
         What::Menu(Menu::Keyboard) => tr("Keyboard language").into(),
         What::Menu(Menu::Desktops) => tr("Virtual desktops").into(),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Note => tr("Notifications").into(),
-        What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
+        What::Island(i) | What::Widget(i) => settings::island_name(st, *i),
     }
 }
 
-pub fn topics(w: &What) -> u32 {
+/// When it has to be painted again. What an extension draws also changes with it.
+pub fn topics(st: &State, w: &What) -> topic::Topics {
+    own_topics(w) | if st.exts.of(w).is_some() { topic::EXT | topic::EDIT | topic::ICONS | topic::VIEW } else { 0 }
+}
+fn own_topics(w: &What) -> topic::Topics {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
+        What::Island(I::Extension(_)) | What::Widget(I::Extension(_)) => EXT | ICONS | VIEW | EDIT,
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
         What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
@@ -134,7 +147,9 @@ pub fn topics(w: &What) -> u32 {
         What::Tip(_) => 0,
         What::Note => NOTES | ICONS,
         What::Settings(Page::Feeds) => VIEW | EDIT | ICONS | UPDATE | PLAYERS | QUI,
+        What::Settings(Page::Extensions) => VIEW | EDIT | ICONS | UPDATE | PLAYERS | EXT,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
+        What::Consent => VIEW | ICONS,
     }
 }
 
@@ -170,6 +185,10 @@ pub fn change(old: &Key, new: &Key) -> Change {
 pub fn key(st: &State, w: &What, monitor: isize) -> Key {
     use smooth_core::config::Island as I;
     let (shell, content) = match w {
+        What::Island(I::Extension(p)) => (format!("{p:?}"), String::new()),
+        // Another owner of the same view is another page.
+        w if st.exts.of(w).is_some() => (format!("{w:?} by an extension"), String::new()),
+        What::Consent => (format!("consent{}", st.exts.offer.as_ref().is_some_and(|o| o.sure)), String::new()),
         What::Island(I::Pill) => (
             match st.pill(monitor) {
                 Pill::Media => format!("m{}", st.track.as_ref().map_or("", |t| if t.duration > 0.0 { t.title.as_str() } else { t.app.as_str() })),
@@ -211,6 +230,11 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
 
 /// Size in units of the interface, before scaling.
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
+    if !matches!(w, What::Island(_)) {
+        if let Some(s) = ext::size(st, sh, ctx, w) {
+            return s;
+        }
+    }
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
@@ -233,6 +257,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
+        What::Consent => consent::size(st, sh, ctx),
     }
 }
 
@@ -255,10 +280,13 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
         What::Widget(_) | What::BarFolder(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 24.0,
         _ => 28.0,
     };
-    round * st.cfg.look.corners / 100.0
+    round * st.corners()
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
+    if !matches!(w, What::Island(_)) && ext::draw(ui, w) {
+        return;
+    }
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
@@ -287,6 +315,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
+        What::Consent => consent::draw(ui),
     }
 }
 
@@ -294,7 +323,11 @@ pub use bar::singing;
 pub use home::{crowded_out, day, day_row};
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
+    if ext::body(ui, w) {
+        return;
+    }
     match w {
+        What::Consent => consent::body(ui),
         What::Home | What::Player => home::body(ui),
         What::Start => start::body(ui),
         What::StartFolder(_) => start::folder_body(ui),

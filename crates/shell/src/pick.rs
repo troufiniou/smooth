@@ -42,6 +42,10 @@ pub fn picture() -> Option<String> {
 pub fn program() -> Option<String> {
     ask(&FileOpenDialog, tr("Programs"), w!("*.exe"), PCWSTR::null())
 }
+/// The file in which an extension says what it is.
+pub fn extension() -> Option<String> {
+    ask(&FileOpenDialog, "extension.toml", w!("extension.toml"), PCWSTR::null())
+}
 /// A file with settings, to write into or to read from.
 pub fn settings(save: bool) -> Option<String> {
     let (kind, suggest) = if save { (&FileSaveDialog, w!("Smooth.toml")) } else { (&FileOpenDialog, PCWSTR::null()) };

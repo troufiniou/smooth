@@ -79,6 +79,9 @@ pub mod g {
     pub const TASK_VIEW: char = '\u{E7C4}';
     pub const BAR: char = '\u{E90E}';
     pub const ISLANDS: char = '\u{F246}';
+    pub const WARN: char = '\u{E7BA}';
+    pub const PUZZLE: char = '\u{EA86}';
+    pub const MUSIC: char = '\u{E8D6}';
     pub const INFO: char = '\u{E946}';
     pub const LINK: char = '\u{E71B}';
     pub const SHIELD: char = '\u{EA18}';
@@ -550,6 +553,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         let (k, b) = match i {
             IconRef::Glyph(gl) => return self.p.icon(*gl, r, r.h * 0.56, self.c.text),
+            IconRef::Extension(n) => return self.st.exts.get(*n).map_or((), |e| crate::views::ext::sign(self, &e.dir, &e.manifest, r)),
+            IconRef::Mark(t) => return self.center(t, r.inset(-6.0, 0.0), r.h * if t.chars().count() > 1 && t.is_ascii() { 0.5 } else { 0.78 }, 600, self.c.text),
             IconRef::App(k) => (k, self.st.app_icon(k)),
             IconRef::File(k) => (k, self.st.icon(k)),
         };

@@ -14,8 +14,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: windows-latest, file: smooth.exe }
-          - { os: windows-11-arm, file: smooth-arm64.exe }
+          - { os: windows-latest, file: smooth.exe, host: smooth-host.exe }
+          - { os: windows-11-arm, file: smooth-arm64.exe, host: smooth-host-arm64.exe }
     runs-on: ${{ matrix.os }}
     # Nobody waits for a version because the one for ARM64 did not work out.
     continue-on-error: ${{ matrix.file != 'smooth.exe' }}
@@ -36,14 +36,22 @@ jobs:
           grep -q '[^[:space:]]' notes.md
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p smooth-shell
+      # It is fetched for the first extension, and only taken if it is the one that was built here.
+      - name: The program knows the sum of the process for extensions
+        run: |
+          cargo build --release --locked -p smooth-host
+          export SMOOTH_HOST_SUM="$(sha256sum target/release/smooth-host.exe | cut -d' ' -f1)"
+          cargo build --release --locked -p smooth-shell
+          test "$(sha256sum target/release/smooth-host.exe | cut -d' ' -f1)" = "$SMOOTH_HOST_SUM"
+          grep -aqF "$SMOOTH_HOST_SUM" target/release/smooth.exe
       - name: It says what it should
         run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
       - name: It starts on a fresh Windows, without the Visual C++ runtime
-        run: "! grep -aqi vcruntime140 target/release/smooth.exe"
-      - run: mkdir out && cp target/release/smooth.exe "out/$FILE" && cd out && sha256sum -t "$FILE" > "$FILE.sha256"
+        run: "! grep -aqi vcruntime140 target/release/smooth.exe target/release/smooth-host.exe"
+      - run: mkdir out && cp target/release/smooth.exe "out/$FILE" && cp target/release/smooth-host.exe "out/$HOST" && cd out && sha256sum -t "$FILE" "$HOST" > "$FILE.sha256"
         env:
           FILE: ${{ matrix.file }}
+          HOST: ${{ matrix.host }}
       - if: matrix.file == 'smooth.exe'
         run: cp notes.md out
       - uses: actions/upload-artifact@v4

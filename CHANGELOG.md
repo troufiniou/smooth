@@ -5,7 +5,7 @@ those who use Smooth: what they will notice, in plain words.
 
 ## Next
 
-What this copy of Smooth has besides 0.7.2.
+What this copy of Smooth has besides 0.8.0.
 
 ### New
 
@@ -35,6 +35,33 @@ What this copy of Smooth has besides 0.7.2.
 - The weather panel and the qBittorrent island speak the languages of 0.6.0; the newer ones show those texts in English.
 - Among apps that match a search equally well, the one you used most in the last two weeks comes first.
 - The folders of the Start menu are read much faster.
+- A build of one's own takes `smooth-host.exe`, which extensions run in, along when it is installed. Both have to be built, see
+  [Changing Smooth](CONTRIBUTING.md).
+
+## 0.8.0
+
+Smooth can be extended now, by anybody.
+
+### Extensions
+
+- Extensions add islands to the bar with a panel below them, find things in the search of Start, take the place of a whole view such as
+  Alt+Tab, or change all the colours and shapes.
+- They are at [smoothapp.dev/extensions](https://smoothapp.dev/extensions). One click there opens Smooth, which tells you what the
+  extension may do and asks whether to add it. They are also listed under *Settings → Extensions*.
+- Six are there from the start: an analogue clock, the builds of a repository on GitHub, emoji in the search (type `:rocket`), the sensors
+  of HWiNFO, another Alt+Tab with a large picture, and a theme like an old amber terminal.
+- **Verified** means that we have read the code of this version. The others are marked as not checked, and Smooth asks a second time
+  before one of them may see something personal, such as the titles of your windows.
+- Each extension runs in a process of its own that cannot open your files or start programs. It reaches only the addresses on the internet that
+  you have agreed to.
+- Verified extensions are kept up to date by themselves, which can be switched off. When a new version wants more than before, you are
+  asked first.
+- If you have none, nothing runs for them and the program stays small: what they need is fetched with the first one.
+
+### For those who want to write one
+
+- It takes a text editor and two small files, and Smooth shows every change as soon as it is saved.
+  [The guide](https://github.com/fursonek/smooth/blob/main/docs/EXTENSIONS.md) begins with one of a few lines.
 
 ## 0.7.2
 

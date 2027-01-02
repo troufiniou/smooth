@@ -1,0 +1,44 @@
+id = "smooth.builds"
+name = "GitHub builds"
+version = "1.0.0"
+api = 1
+description = "How the last builds of a repository went, on the bar and in a panel."
+author = "Smooth"
+licence = "MIT"
+source = "https://github.com/fursonek/smooth"
+icon = "icon.png"
+banner = "banner.jpg"
+main = "main.js"
+
+[[island]]
+id = "builds"
+name = "Builds"
+
+[[setting]]
+key = "repository"
+title = "Repository"
+hint = "The owner and the name, as in the address"
+type = "text"
+default = "fursonek/smooth"
+
+[[setting]]
+key = "token"
+title = "Access token"
+hint = "Only needed for a private repository"
+type = "secret"
+to = ["api.github.com"]
+
+[[setting]]
+key = "every"
+title = "Look for news"
+type = "choice"
+options = ["Every 2 minutes", "Every 5 minutes", "Every 15 minutes"]
+
+[[setting]]
+key = "name"
+title = "Name on the bar"
+type = "switch"
+default = true
+
+[permissions]
+network = ["api.github.com"]

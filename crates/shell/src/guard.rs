@@ -26,8 +26,11 @@ fn crashes() -> u32 {
     std::env::remove_var(CRASHES);
     n
 }
-pub fn start() {
-    spawn("--guard", std::process::id(), crashes());
+/// Says how many crashes in a row there were before.
+pub fn start() -> u32 {
+    let before = crashes();
+    spawn("--guard", std::process::id(), before);
+    before
 }
 /// The guard is started by a process that ends at once. That way it belongs to nobody, and
 /// "End process tree" in Task Manager does not reach it.

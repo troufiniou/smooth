@@ -1,0 +1,24 @@
+id = "smooth.sensors"
+name = "HWiNFO sensors"
+version = "1.0.0"
+api = 1
+description = "Temperatures, fans and whatever else HWiNFO measures. Turn on \"Reporting to Gadget\" there for what you want to see."
+author = "Smooth"
+licence = "MIT"
+source = "https://github.com/fursonek/smooth"
+icon = "icon.png"
+banner = "banner.jpg"
+main = "main.js"
+
+[[island]]
+id = "sensors"
+name = "Sensors"
+
+[[setting]]
+key = "shown"
+title = "On the bar"
+hint = "The names of up to three values, with commas between them. Empty: the first two"
+type = "text"
+
+[permissions]
+registry = ['Software\HWiNFO64\VSB']

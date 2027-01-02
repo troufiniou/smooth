@@ -510,6 +510,12 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
+    /// A straight line with round ends.
+    pub fn line(&self, a: [f32; 2], b: [f32; 2], width: f32, col: Color) {
+        if let Some(br) = self.brush(col) {
+            unsafe { self.dc.DrawLine(v2(self.at_x(a[0]), a[1]), v2(self.at_x(b[0]), b[1]), &br, width, &self.gfx.shared.round) }
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn ring(&self, x: f32, y: f32, radius: f32, width: f32, value: f32, col: Color, track: Color) {
         self.arc(x, y, radius, width, 0.0, 1.0, track);
