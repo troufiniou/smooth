@@ -297,7 +297,7 @@ mod tests {
         assert!(fetch("", 10, |_| {}).is_err());
     }
     /// Answers one question with `reply` and tells what was asked.
-    fn server(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
+    fn own_server(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
         use std::io::{Read, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/api/x?y=1", l.local_addr().unwrap());
@@ -316,15 +316,15 @@ mod tests {
     }
     #[test]
     fn a_key_goes_to_one_server_only() {
-        let (url, t) = server("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-        assert_eq!(ask(&url, "abc").unwrap(), (302, String::new()));
+        let (url, t) = own_server("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        assert_eq!(ask_own(&url, "abc").unwrap(), (302, String::new()));
         let asked = t.join().unwrap();
         assert!(asked.starts_with("GET /api/x?y=1 HTTP/1.1\r\n") && asked.contains("X-API-Key: abc\r\n"), "{asked}");
-        let (url, t) = server("HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno");
-        assert_eq!(ask(&url, "abc").unwrap(), (403, "no".into()));
+        let (url, t) = own_server("HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno");
+        assert_eq!(ask_own(&url, "abc").unwrap(), (403, "no".into()));
         t.join().unwrap();
         for key in ["", "a\r\nHost: x", "a b"] {
-            assert!(ask(&url, key).is_err());
+            assert!(ask_own(&url, key).is_err());
         }
     }
 }
