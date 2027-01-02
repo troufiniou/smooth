@@ -67,9 +67,14 @@ pub fn calendar_file(typed: &str) -> Option<String> {
     }
 }
 
-/// A username, @mention or pasted GitHub profile address.
+/// A username, @mention, or whose page a pasted address of GitHub is: a profile, or something in a repository.
 pub fn github_user(text: &str) -> &str {
     let path = text.split_once(['?', '#']).map_or(text, |(path, _)| path);
+    const SITE: &str = "github.com";
+    // Behind the site comes the name, and behind that whatever belongs to it. `git` writes a colon in between.
+    if let Some(behind) = path.to_ascii_lowercase().find(SITE).and_then(|i| path[i + SITE.len()..].strip_prefix(['/', ':'])) {
+        return behind.split('/').next().unwrap_or("");
+    }
     path.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("")
 }
 
@@ -103,10 +108,16 @@ pub fn contributions(html: &str) -> Vec<(Date, u8, u32)> {
 pub fn vdf(text: &str, key: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
-            let mut rest = l.chars();
-            // The next thing in quotes, as it was meant.
+            let mut rest = l.chars().peekable();
+            // The next thing in quotes, unless the line has become a comment.
             let mut quoted = || {
-                rest.find(|c| *c == '"')?;
+                loop {
+                    match rest.next()? {
+                        '"' => break,
+                        '/' if rest.peek() == Some(&'/') => return None,
+                        _ => {}
+                    }
+                }
                 let mut s = String::new();
                 loop {
                     match rest.next()? {
@@ -195,6 +206,18 @@ mod tests {
         for input in ["ada", "@ada", "https://github.com/ada/", "https://github.com/ada?tab=repositories", "https://github.com/ada/#readme", "https://github.com/ada?tab=repositories&q=org/repo"] {
             assert_eq!(github_user(input), "ada", "{input}");
         }
+        // A repository belongs to somebody, and so does every page in it.
+        for input in [
+            "https://github.com/ada/engine",
+            "github.com/ada/engine",
+            "HTTPS://GitHub.com/ada/engine.git",
+            "https://github.com/ada/engine/issues/5?q=a",
+            "git@github.com:ada/engine.git",
+            "https://gist.github.com/ada/1843",
+        ] {
+            assert_eq!(github_user(input), "ada", "{input}");
+        }
+        assert_eq!((github_user("https://github.com/"), github_user("")), ("", ""));
     }
     #[test]
     fn reads_contributions() {
@@ -206,6 +229,21 @@ mod tests {
     fn steam_names_may_have_quotes() {
         assert_eq!(vdf(r#""name" "The \"Best\" Game""#, "name"), [r#"The "Best" Game"#]);
         assert_eq!(vdf(r#""path" "D:\\Games""#, "path"), [r"D:\Games"]);
+    }
+    #[test]
+    fn steam_ignores_commented_key_values() {
+        let text = r#"
+            // "name" "Old name"
+            "name" // "Not a real value"
+            "name" "The \"Best\" Game" // "name" "Other"
+            "name" "http://example.test"
+        "#;
+        assert_eq!(vdf(text, "name"), [r#"The "Best" Game"#, "http://example.test"]);
+        let libraries = r#"
+            // "path" "C:\\Old"
+            "path" "D:\\Games"
+        "#;
+        assert_eq!(vdf(libraries, "path"), [r"D:\Games"]);
     }
     #[test]
     fn reads_steam() {
